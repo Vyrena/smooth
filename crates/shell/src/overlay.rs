@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -153,6 +153,9 @@ pub struct Overlay {
     strip: Option<Strip>,
     strip_at: Option<Instant>,
     pub bar: Vec<(Island, Surface)>,
+    /// The glass under the islands while the bar is docked. Made when it is first needed.
+    floor: Option<Glass>,
+    pub docked: bool,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
     pop: Option<Surface>,
@@ -223,6 +226,8 @@ impl Overlay {
             strip: None,
             strip_at: None,
             bar: vec![],
+            floor: None,
+            docked: false,
             carriers: vec![],
             pop: None,
             sheet: None,
@@ -280,6 +285,9 @@ impl Overlay {
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
+        if let Some(f) = &self.floor {
+            f.style(&self.style, &st.pal.floor(st.cfg.bar.edge == Edge::Bottom))?;
+        }
         self.target = None;
         Ok(())
     }
@@ -308,7 +316,15 @@ impl Overlay {
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
     pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
-        let (m, h) = (&self.m, ((layout::STRIP + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+        self.along_the_edge(st, layout::STRIP + 4.0 - layout::MARGIN)
+    }
+    /// The half of the reserved strip next to the edge. Some maximised windows hang a few pixels over into the
+    /// strip, but one that is in here has not made room.
+    pub fn heart(&self, st: &State) -> (i32, i32, i32, i32) {
+        self.along_the_edge(st, layout::STRIP / 2.0)
+    }
+    fn along_the_edge(&self, st: &State, h: f32) -> (i32, i32, i32, i32) {
+        let (m, h) = (&self.m, (h * self.scale).round() as i32);
         match st.cfg.bar.edge {
             Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
             Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
@@ -317,6 +333,30 @@ impl Overlay {
     pub fn forget_strip(&mut self) {
         self.strip = None;
         self.strip_at = None;
+    }
+
+    /// Fill the reserved strip with glass, from one edge of the screen to the other, or let the islands float again.
+    pub fn dock(&mut self, st: &State, motion: Motion, on: bool) -> Result<()> {
+        if self.docked == on {
+            return Ok(());
+        }
+        if on && self.floor.is_none() {
+            let f = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
+            f.style(&self.style, &st.pal.floor(st.cfg.bar.edge == Edge::Bottom))?;
+            f.float(false, Duration::ZERO)?;
+            // Over the edges of the screen, so that only the one towards the window shows a line.
+            let (w, h, over) = (self.m.w as f32, (layout::STRIP * self.scale).round(), 2.0);
+            let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 - h } else { -over };
+            f.move_to(Shape { rect: rect(-over, y, w + 2.0 * over, h + over), radius: 0.0 }, None)?;
+            self.bars.Children()?.InsertAtBottom(&f.root)?;
+            self.floor = Some(f);
+        }
+        if let Some(f) = &self.floor {
+            f.appear(on, motion.popover())?;
+        }
+        self.docked = on;
+        self.mask(st);
+        Ok(())
     }
 
     /// Bring everything on this screen in line with the state.
@@ -405,6 +445,11 @@ impl Overlay {
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             self.leaving.push((s, c));
+        }
+
+        for (_, s) in &self.bar {
+            // On the glass of a docked bar the islands lie flat. What grows out of one floats as ever.
+            s.glass.float(!self.docked || !matches!(s.what, What::Island(_)), motion.popover())?;
         }
 
         if first {
@@ -604,6 +649,11 @@ impl Overlay {
             let strip = (2.0 * k).round().max(2.0) as i32;
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
             v.push((0, y, self.m.w, y + strip, 0));
+        }
+        if self.docked {
+            // What looks like one bar is one: nothing between the islands goes to the desktop behind it.
+            let (x, y, r, b) = self.along_the_edge(st, layout::STRIP);
+            v.push((x - self.m.x, y - self.m.y, r - self.m.x, b - self.m.y, 0));
         }
         let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| self.to_the_edge(st, b.0, b.1.rect)).collect();
         for r in resting {
@@ -894,6 +944,9 @@ impl Overlay {
         };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
+        }
+        if let Some(f) = &self.floor {
+            soon(f.tick(now).ok().flatten());
         }
         self.leaving.retain_mut(|(s, c)| {
             let t = s.tick(now);

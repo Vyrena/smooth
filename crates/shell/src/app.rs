@@ -196,9 +196,11 @@ pub struct App {
     tray_menu: Option<TrayMenu>,
     passing: Option<Passing>,
     // The world outside.
-    /// Screens covered by something that is full screen, and those where a window reaches the bar.
+    /// Screens covered by something that is full screen, those where a window reaches the bar, and those where
+    /// a maximised one ends at it.
     pub covered: Vec<isize>,
     reached: Vec<isize>,
+    docked: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
@@ -309,6 +311,7 @@ impl App {
             tray_menu: None,
             covered: vec![],
             reached: vec![],
+            docked: vec![],
             revealed: None,
             game: false,
             visible: true,
@@ -1350,11 +1353,16 @@ impl App {
         }
         self.reserve();
     }
-    /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
+    /// Not in a trial run: the taskbar is there as well. Tests have room of their own.
+    fn docks(&self) -> bool {
+        let c = &self.st.cfg;
+        c.bar.docks() && c.general.replace_taskbar && (!self.run.trial || self.run.hands_off)
+    }
+    /// Keep maximised windows off the bar, or keep an eye on whether they reach it or are there.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || self.docks(), Relaxed);
+        let on = c.bar.keeps_space() && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1463,11 +1471,17 @@ impl App {
         // Start takes focus from the game. Keep checking the window it will return to.
         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
+        let docks = self.docks();
         self.reached.clear();
+        self.docked.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
+            }
+            let rests = |w: &wins::Win| !w.minimized && wins::maximised(w.hwnd, s.m.id) && !wins::reaches(w.hwnd, s.m.id, s.heart(&self.st));
+            if docks && self.st.wins.iter().any(rests) {
+                self.docked.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
@@ -1547,6 +1561,11 @@ impl App {
             }
             if pointed {
                 self.after(Tick::Look, 400);
+            }
+            let dock = side == Side::Here && self.docked.contains(&id);
+            if self.screens[n].docked != dock {
+                let _ = self.screens[n].dock(&self.st, self.motion, dock);
+                self.dirty |= topic::CLOCK;
             }
         }
     }
@@ -2152,6 +2171,10 @@ impl App {
         };
         if g(&was) != g(&now) {
             self.take_over();
+            self.look_around();
+        }
+        if was.bar.dock != now.bar.dock {
+            self.reserve();
             self.look_around();
         }
         if !now.alerts.shots || !now.feeds.clipboard {

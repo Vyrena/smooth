@@ -5,7 +5,8 @@
 
 > **This is a fork** of [fursonek/smooth](https://github.com/fursonek/smooth), made from version 0.6.0. On the bar every window has a button of
 > its own, with its title next to the icon. Where there is no room for titles, the icons stay. *Settings → Bar → Apps* has a switch for each:
-> *Combine windows* and *Show window titles*. While titles are shown, icons do not grow under the pointer. Everything else is the original.
+> *Combine windows* and *Show window titles*. While titles are shown, icons do not grow under the pointer. While a window
+> is maximised, glass fills the edge of the screen behind the islands (*Settings → Bar → Fill the edge with glass*). Everything else is the original.
 >
 > The download links on this page lead to the original, which does not have this. To get this version, install [Rust](https://rustup.rs) and the
 > Visual Studio C++ build tools, then run `cargo build --release -p smooth-shell` and `target\release\smooth.exe --install`. That also takes

@@ -1,7 +1,7 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
-use crate::overlay::{Cargo, Panel, Side, Slot};
+use crate::overlay::{in_the_middle, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::{Role, Spot};
@@ -365,7 +365,17 @@ impl App {
             // The menu was in the way of whatever is under it: this click only closed it.
             return;
         }
-        let Some((slot, place)) = hit else { return };
+        let Some((slot, place)) = hit else {
+            // On the glass between the islands. It is ours, so nobody else notices that the click went past what is open.
+            if self.screens[n].docked {
+                match button {
+                    Button::Right => self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y),
+                    _ if self.shown.panel.as_ref().is_some_and(|p| !in_the_middle(&p.what)) => self.close(true),
+                    _ => {}
+                }
+            }
+            return;
+        };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {

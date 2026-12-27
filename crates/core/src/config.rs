@@ -193,6 +193,8 @@ pub struct Bar {
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    /// Glass from edge to edge while a window is maximised. Only while space is kept.
+    pub dock: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -227,6 +229,14 @@ impl Bar {
 }
 
 impl Bar {
+    /// Is there a strip of the screen that belongs to the bar alone?
+    pub fn keeps_space(&self) -> bool {
+        self.reserve_space && self.hide == Hide::Never
+    }
+    /// May the bar fill that strip? A bar that comes and goes has none.
+    pub fn docks(&self) -> bool {
+        self.dock && self.keeps_space()
+    }
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
@@ -350,6 +360,7 @@ impl Default for Bar {
             floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
+            dock: true,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
@@ -504,6 +515,20 @@ mod tests {
         (c.bar.combine, c.bar.titles) = (true, false);
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.combine && !saved.bar.titles);
+    }
+
+    #[test]
+    fn the_bar_docks_only_where_space_is_kept_for_it() {
+        // Also with settings from a version that did not know about it.
+        let mut c = Config::parse("[bar]\nlabels = false");
+        assert!(c.bar.docks());
+        c.bar.hide = Hide::Covered;
+        assert!(!c.bar.docks());
+        (c.bar.hide, c.bar.reserve_space) = (Hide::Never, false);
+        assert!(!c.bar.docks());
+        (c.bar.reserve_space, c.bar.dock) = (true, false);
+        assert!(c.bar.keeps_space() && !c.bar.docks());
+        assert!(!Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.dock);
     }
 
     #[test]

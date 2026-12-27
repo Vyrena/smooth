@@ -168,6 +168,16 @@ Whoever asks Explorer for something waits for its answer. That is what the threa
 request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
 
 The bar reserves its strip as an ordinary app bar, so maximised windows end above it. A bar that hides by itself reserves nothing.
+
+While a window is maximised there, the bar *docks* (`Overlay::dock`): one more piece of glass, the floor, fills the reserved strip under the islands.
+
+- It fades in place, and the islands do not move. They only lose their shadows, because on the floor there is nothing to float above.
+- A window counts if it is maximised and stays out of the half of the strip next to the edge (`Overlay::heart`). Some programs hang a few pixels
+  over into the strip. One that covers it has not made room, for example after Explorer has dropped the reservation, and glass would hide part of it.
+- Windows does not say when a window gets maximised, only that it has moved, so `wins::FOLLOW` is on. The look every two seconds finds the rest.
+- The docked strip takes clicks along its whole length. What looks like one bar must not let them through to the desktop.
+- Its tint is denser towards the window. The live backdrop blurs one area for everything of ours that is visible: with a panel open that includes
+  the window, and a white one would shine into the floor.
 When our tray host forwards an app bar message to Explorer, it re-allocates the shared `APPBARDATA` block for Explorer's process and
 copies Explorer's updated rectangle back, so in-process, elevated, and third-party app bars work without spawning helper processes.
 

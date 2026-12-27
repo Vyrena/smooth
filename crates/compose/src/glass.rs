@@ -103,6 +103,7 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
+    floats: Cell<bool>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -179,6 +180,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
+            floats: Cell::new(true),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
         })
@@ -385,6 +387,32 @@ impl Glass {
         self.fade_until.set(Some(Instant::now() + time));
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         zoom(&self.root, None, 0.96, time)
+    }
+    /// Come or go in place, from wherever the last time has got to.
+    pub fn appear(&self, on: bool, time: Duration) -> Result<()> {
+        if !on {
+            if time.is_zero() || !self.visible() {
+                return self.hide();
+            }
+            self.visible.set(false);
+            self.fade_until.set(Some(Instant::now() + time));
+            return fade(&self.root, None, 0.0, time, Duration::ZERO);
+        }
+        if time.is_zero() {
+            return self.show();
+        }
+        let unseen = !self.visible() && !self.leaving();
+        self.visible.set(true);
+        self.fade_until.set(None);
+        self.root.SetIsVisible(true)?;
+        fade(&self.root, unseen.then_some(0.0), 1.0, time, Duration::ZERO)
+    }
+    /// Float above what is behind, or lie flat on it without a shadow.
+    pub fn float(&self, on: bool, time: Duration) -> Result<()> {
+        if self.floats.replace(on) == on {
+            return Ok(());
+        }
+        fade(&self.shadow, None, on as u8 as f32, time, Duration::ZERO)
     }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {

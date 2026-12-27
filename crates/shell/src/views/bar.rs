@@ -636,7 +636,8 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                     // Not the icon of the player: next to the apps it would look like one of them.
                     None => {
                         let col = music_color(st);
-                        ui.p.fill(r, 9.0, col.alpha(0.2));
+                        // Round like the end of the pill it sits in.
+                        ui.p.fill(r, r.h / 2.0, col.alpha(0.2));
                         ui.p.icon(if t.film() { g::FILM } else { g::SONG }, r, 15.0, col);
                     }
                 }

@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.2
+
+### New
+
+- While a window is maximised, glass fills the edge of the screen behind the islands, so the wallpaper no longer shows between them. Every
+  button stays where it is, and the islands float again when no window is maximised. Each screen does this on its own. A right click on
+  the glass opens the menu of the bar. To keep the islands floating, turn off "Fill the edge with glass" under Settings → Bar.
+
+### Better
+
+- A video or a song without a picture shows a film or a note in the pill. The icon of the browser that was there looked like a button of an app.
+
 ## 0.6.1
 
 This version comes from a fork of Smooth and is made from 0.6.0.
@@ -20,7 +32,6 @@ This version comes from a fork of Smooth and is made from 0.6.0.
 
 - Buttons keep their places when you go to another virtual desktop and back.
 - A dialog with a button of its own is the one that is marked while you use it, not the window it belongs to.
-- A video or a song without a picture shows a film or a note in the pill. The icon of the browser that was there looked like a button of an app.
 - New versions come from the fork, so an update does not bring the combined buttons back.
 
 ## 0.6.0

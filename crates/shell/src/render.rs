@@ -68,7 +68,7 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, name == "bar-docked")?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -88,6 +88,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-docked" => {
+            crowd(st);
+            return Some(vec![]);
+        }
         // Without most of the small islands, so that there is room for them.
         "bar-titles" => {
             st.cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps, Island::Ai];
@@ -476,7 +480,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, docked: bool) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, title: 0.0, words: crate::views::bar::WORDS.1, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
@@ -487,18 +491,35 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
     };
     let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
+    let wall = (rgb(0x3a4a7a), rgb(0xb0688c));
     let px = gfx.offscreen(pw, ph, scale, |p| {
         match &st.wallpaper {
             Some(b) => p.image(b, p.area(), 0.0, 1.0),
-            None => p.fill_gradient(p.area(), 0.0, &[(0.0, rgb(0x3a4a7a)), (1.0, rgb(0xb0688c))], true),
+            None => p.fill_gradient(p.area(), 0.0, &[(0.0, wall.0), (1.0, wall.1)], true),
         }
         match list.first() {
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
+                if docked {
+                    // The end of a maximised window, and the glass between it and the edge.
+                    let (y, floor) = (h - layout::STRIP, st.pal.floor(true));
+                    p.fill(rect(0.0, 0.0, w, y), 0.0, if st.pal.dark { rgb(0x23262e) } else { rgb(0xf3f4f7) });
+                    p.fill_gradient(rect(0.0, y, w, layout::STRIP), 0.0, &[(0.0, floor.tint.0), (1.0, floor.tint.1)], false);
+                    p.fill(rect(0.0, y, w, 1.0), 0.0, floor.rim);
+                }
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    let round = views::radius(&what, r.h);
+                    if docked {
+                        // The glass of an island shows what is behind the window, not the glass below it.
+                        let behind = |x: f32| wall.0.mix(wall.1, x / w);
+                        p.fill_gradient(r, round, &[(0.0, behind(r.x)), (1.0, behind(r.right()))], true);
+                        p.fill_gradient(r, round, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+                        p.stroke(r, round, 1.0, st.pal.rim);
+                    } else {
+                        glass(p, st, r, round);
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }

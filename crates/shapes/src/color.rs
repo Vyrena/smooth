@@ -146,6 +146,16 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The glass islands lie on when the bar is docked: a little darker than they are, and with a quieter edge.
+    /// It is denser towards the window, which is above it or below. While a panel is open, Windows blurs the
+    /// window into it as well, and a white one would light up the whole edge.
+    pub fn floor(&self, window_above: bool) -> Self {
+        let under = |c: Color| c.mix(Color::BLACK, if self.dark { 0.35 } else { 0.07 }).alpha(c.a);
+        let thin = under(self.tint.1);
+        let dense = thin.alpha(1.0 - (1.0 - thin.a) * 0.35);
+        let tint = if window_above { (dense, thin) } else { (thin, dense) };
+        Self { tint, solid: under(self.solid), rim: self.rim.alpha(self.rim.a * 0.6), ..*self }
+    }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
@@ -232,6 +242,16 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn a_docked_bar_is_denser_towards_the_window_and_darker_than_its_islands() {
+        for dark in [true, false] {
+            let p = Palette::new(dark, rgb(0x7aa2f7), 0.62);
+            let (top, bottom) = p.floor(true).tint;
+            assert!(top.a > bottom.a && bottom.a == p.tint.1.a);
+            assert!(top.luminance() < p.tint.1.luminance());
+            assert_eq!(p.floor(false).tint, (bottom, top));
+        }
     }
     #[test]
     fn text_is_readable_on_every_accent() {
