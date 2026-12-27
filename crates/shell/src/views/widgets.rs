@@ -20,7 +20,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
         What::Weather => (400.0, 376.0),
-        What::Windows(id) => {
+        What::Windows(id, _) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
             let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
@@ -35,7 +35,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
-                let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
+                let n = st.buttons_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
             }
             _ => (300.0, 200.0),
@@ -57,7 +57,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
         What::Weather => return weather(ui, a),
-        What::Windows(id) => return app_windows(ui, id),
+        What::Windows(id, _) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
                 preview(ui, w, ui.p.area(), false, None);
@@ -142,13 +142,13 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
         Island::Apps => {
-            let tasks = st.tasks_on(ui.ctx.monitor);
+            let tasks = st.buttons_on(ui.ctx.monitor);
             let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
                 let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
                 let name = st.app_name(&t.id);
                 let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
-                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
+                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone(), t.window)));
                 ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
                 ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
                 if !t.windows.is_empty() {
@@ -599,8 +599,8 @@ mod tests {
     #[test]
     fn preview_reserves_one_row_per_app_and_respects_screen_height() {
         let mut st = example();
-        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
-        let what = What::Windows("Player".into());
+        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, title: 0.0 };
+        let what = What::Windows("Player".into(), None);
         let height = size(&st, ctx, &what).1;
         st.cfg.home.media = false;
         assert_eq!(height, size(&st, ctx, &what).1 + TRANSPORT);

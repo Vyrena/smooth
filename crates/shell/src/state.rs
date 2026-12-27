@@ -10,7 +10,7 @@ use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
-use smooth_core::tasks::Task;
+use smooth_core::tasks::{Button, Seats, Task};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -37,8 +37,8 @@ pub enum What {
     Quick(Quick),
     Widget(Island),
     Weather,
-    /// The windows of one app.
-    Windows(String),
+    /// The windows of one app, or a single one of them.
+    Windows(String, Option<isize>),
     /// One of them, taken from there by the pointer.
     Carried(isize),
     Menu(Menu),
@@ -59,7 +59,8 @@ pub enum Quick {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
-    App(String),
+    /// An app on the bar, and the window its button stands for if that is one alone.
+    App(String, Option<isize>),
     StartApp(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
@@ -156,6 +157,8 @@ pub enum Act {
     Toggle(What),
     Close,
     App(String),
+    /// The button of a single window: bring it forward or put it away.
+    AppWindow(String, isize),
     Windows(String),
     Launch(String),
     Admin(String),
@@ -173,6 +176,8 @@ pub enum Act {
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
+    /// Ask it to close. It stays on the bar until it has, as it may ask first.
+    AskToClose(isize),
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
@@ -364,6 +369,8 @@ pub struct State {
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
+    /// The arrangement of windows with a button each.
+    pub seats: Seats,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
     pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
@@ -456,6 +463,7 @@ impl State {
             agents: None,
             tasks: vec![],
             order: vec![],
+            seats: Seats::default(),
             taskbar_pins: vec![],
             shortcuts: vec![],
             icons: Default::default(),
@@ -574,7 +582,24 @@ impl State {
         let b = &self.cfg.bar;
         b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
     }
-    /// The app buttons of one screen.
+    /// The buttons on the bar of one screen: apps, or their windows one by one.
+    pub fn buttons_on(&self, monitor: isize) -> Vec<Button> {
+        let tasks = self.tasks_on(monitor);
+        if self.cfg.bar.combine {
+            smooth_core::tasks::combined(&tasks)
+        } else {
+            self.seats.buttons(&tasks)
+        }
+    }
+    /// What is written on a button: the title of its window, or the app if it stands for several or none.
+    pub fn button_name(&self, b: &Button) -> String {
+        match b.windows[..] {
+            [h] => self.wins.iter().find(|w| w.hwnd == h).map(|w| w.title.clone()),
+            _ => None,
+        }
+        .unwrap_or_else(|| self.app_name(&b.id))
+    }
+    /// The apps with a button on one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
         if !self.own_only(monitor) {
             return self.tasks.clone();
@@ -633,8 +658,8 @@ impl State {
         }
     }
     /// Does a program want the user?
-    pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+    pub fn alert(&self, b: &Button) -> bool {
+        b.windows.iter().any(|w| self.attention.contains(w)) || b.open() && self.t3().is_some_and(|a| a.id == b.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
@@ -683,6 +708,14 @@ mod tests {
         assert_eq!(windows(&st, "b", 2), [12], "better the one elsewhere than a second one");
         st.cfg.bar.apps_on = AppsOn::Own;
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
+        // Each window has a button of its own, only on the screen it is on, unless they are combined.
+        let buttons = |st: &State, m| st.buttons_on(m).iter().map(|b| format!("{}{:?}", b.id, b.windows)).collect::<Vec<_>>().join(" ");
+        st.seats.update(&[(10, "a".into()), (11, "a".into()), (12, "b".into())]);
+        assert_eq!((buttons(&st, 1), buttons(&st, 2)), ("pin[] a[10] b[12]".into(), "a[11]".into()));
+        st.cfg.bar.apps_on = AppsOn::Everywhere;
+        assert_eq!(buttons(&st, 2), "pin[] a[11] a[10] b[12]");
+        st.cfg.bar.combine = true;
+        assert_eq!(buttons(&st, 2), "pin[] a[10, 11] b[12]");
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");

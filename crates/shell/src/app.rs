@@ -1415,6 +1415,7 @@ impl App {
             smooth_core::tasks::pins_first(&mut st.order, &pins);
             self.pins_were.clone_from(&pins);
         }
+        st.seats.update(&pairs);
         let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {
@@ -1433,7 +1434,7 @@ impl App {
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
-        if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
+        if matches!(self.panel(), Some(What::Windows(id, w)) if !self.st.owner.iter().any(|(h, o)| o == id && w.is_none_or(|w| w == *h))) {
             self.close(!self.soft);
         }
         if let Some(p) = &self.passing {
@@ -1630,7 +1631,7 @@ impl App {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
-            What::Windows(_) => Island::Apps,
+            What::Windows(..) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {

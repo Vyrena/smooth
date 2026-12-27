@@ -1,4 +1,6 @@
 //! Which app buttons the bar shows, and matching windows to apps.
+use crate::layout::{drop_index, move_item};
+use std::collections::HashMap;
 
 /// The app that is also the desktop.
 pub const EXPLORER: &str = "Microsoft.Windows.Explorer";
@@ -30,6 +32,116 @@ pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, Stri
         }
     }
     order.iter().filter(|id| !hidden.contains(id)).map(|id| Task { id: id.clone(), windows: windows.iter().filter(|w| w.1 == *id).map(|w| w.0).collect(), pinned: pins.contains(id) }).collect()
+}
+
+/// A button on the bar: an app with all its windows, or a single one of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Button {
+    /// Belongs to this button for as long as it is there, wherever it moves.
+    pub key: String,
+    /// The app.
+    pub id: String,
+    /// The window it stands for, if it stands for one alone.
+    pub window: Option<isize>,
+    /// What it stands for, front to back.
+    pub windows: Vec<isize>,
+    pub pinned: bool,
+}
+impl Button {
+    /// Only what is open has a title to show.
+    pub fn open(&self) -> bool {
+        !self.windows.is_empty()
+    }
+}
+
+/// One button for each app, however many windows it has.
+pub fn combined(tasks: &[Task]) -> Vec<Button> {
+    tasks.iter().map(|t| Button { key: t.id.clone(), id: t.id.clone(), window: None, windows: t.windows.clone(), pinned: t.pinned }).collect()
+}
+
+/// The arrangement of windows that have a button each. Windows lists them front to back, which changes
+/// with every click, but a button has to stay where it is.
+#[derive(Clone, Debug, Default)]
+pub struct Seats {
+    order: Vec<isize>,
+    /// The window of an app whose button goes by the name of the app alone. So the icon of a pinned app stays when it
+    /// opens, and the first button stays when a second window comes.
+    lead: HashMap<String, isize>,
+}
+impl Seats {
+    /// `windows` are `(window, app id)`, front to back. New ones go to the end.
+    pub fn update(&mut self, windows: &[(isize, String)]) {
+        self.order.retain(|h| windows.iter().any(|w| w.0 == *h));
+        for (h, _) in windows.iter().rev() {
+            if !self.order.contains(h) {
+                self.order.push(*h);
+            }
+        }
+        self.lead.retain(|id, h| windows.iter().any(|w| w.0 == *h && w.1 == *id));
+        for h in &self.order {
+            if let Some((_, id)) = windows.iter().find(|w| w.0 == *h) {
+                self.lead.entry(id.clone()).or_insert(*h);
+            }
+        }
+    }
+    /// A button for each window, those of an app side by side. An app without one keeps its own.
+    pub fn buttons(&self, tasks: &[Task]) -> Vec<Button> {
+        let place = |h: &isize| self.order.iter().position(|o| o == h).unwrap_or(usize::MAX);
+        let mut out = vec![];
+        for t in tasks {
+            if t.windows.is_empty() {
+                out.extend(combined(std::slice::from_ref(t)));
+                continue;
+            }
+            let mut windows = t.windows.clone();
+            windows.sort_by_key(place);
+            out.extend(windows.into_iter().map(|h| {
+                let key = if self.lead.get(&t.id) == Some(&h) { t.id.clone() } else { format!("{}\t{h}", t.id) };
+                Button { key, id: t.id.clone(), window: Some(h), windows: vec![h], pinned: t.pinned }
+            }));
+        }
+        out
+    }
+    /// One window takes the place of another.
+    pub fn shift(&mut self, window: isize, to: isize) {
+        let place = |h| self.order.iter().position(|o| *o == h);
+        if let (Some(a), Some(b)) = (place(window), place(to)) {
+            move_item(&mut self.order, a, b);
+        }
+    }
+}
+
+/// Where a button that is dragged along the bar belongs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shift {
+    /// In the place of another window of the same app.
+    Window(isize),
+    /// The app, with all its windows, in the place of another one.
+    App(String),
+}
+
+/// `row`: the buttons in order, with their centres. A neighbour gives way once the pointer passes its centre, an app
+/// with several buttons once it passes the middle of them all.
+pub fn shift(row: &[(&Button, f32)], from: usize, x: f32) -> Option<Shift> {
+    let held = row.get(from)?.0;
+    // Which buttons belong to one app: the first and the last.
+    let mut apps: Vec<(usize, usize)> = vec![];
+    for (i, (b, _)) in row.iter().enumerate() {
+        match apps.last_mut() {
+            Some((first, last)) if row[*first].0.id == b.id => *last = i,
+            _ => apps.push((i, i)),
+        }
+    }
+    let own = apps.iter().position(|(first, last)| (*first..=*last).contains(&from))?;
+    let centres: Vec<f32> = apps.iter().map(|(first, last)| (row[*first].1 + row[*last].1) / 2.0).collect();
+    let to = drop_index(&centres, own, x);
+    if to != own {
+        return Some(Shift::App(row[apps[to].0].0.id.clone()));
+    }
+    let (first, last) = apps[own];
+    let centres: Vec<f32> = row[first..=last].iter().map(|r| r.1).collect();
+    let to = &row[first + drop_index(&centres, from - first, x)].0;
+    to.window.filter(|w| held.window != Some(*w)).map(Shift::Window)
 }
 
 /// Apps that had no window and have one now.
@@ -225,6 +337,52 @@ mod tests {
         assert_eq!(there[0].windows, [4], "not the one on the other screen");
         let main = only(&all, true, |h| h == 1);
         assert_eq!((ids(&main).as_str(), main[1].windows.len()), ("abx", 0), "pins stay, without a mark");
+    }
+    fn keys(b: &[Button]) -> String {
+        b.iter().map(|b| b.key.replace('\t', "")).collect::<Vec<_>>().join(" ")
+    }
+    #[test]
+    fn every_window_has_a_button_that_stays() {
+        let w = |list: &[(isize, &str)]| list.iter().map(|w| (w.0, w.1.to_string())).collect::<Vec<_>>();
+        let (mut order, mut seats) = (vec![], Seats::default());
+        let mut look = |seats: &mut Seats, list: &[(isize, &str)]| {
+            seats.update(&w(list));
+            let tasks = arrange(&mut order, &s(&["a", "b"]), &w(list), &[]);
+            (seats.buttons(&tasks), combined(&tasks))
+        };
+        let (each, whole) = look(&mut seats, &[(3, "x"), (2, "b"), (1, "x")]);
+        assert_eq!((keys(&each).as_str(), keys(&whole).as_str()), ("a b x x3", "a b x"));
+        assert_eq!(each.iter().map(|b| b.window).collect::<Vec<_>>(), [None, Some(2), Some(1), Some(3)]);
+        assert!(!each[0].open() && each[0].pinned && each[2].windows == [1] && whole[2].windows == [3, 1]);
+        // Another one comes to the front, and nothing moves.
+        assert_eq!(look(&mut seats, &[(1, "x"), (3, "x"), (2, "b")]).0, each);
+        // A pinned app that opens keeps its picture, and a new window goes to the end of its app.
+        let (each, _) = look(&mut seats, &[(5, "x"), (4, "a"), (1, "x"), (3, "x"), (2, "b")]);
+        assert_eq!(keys(&each), "a b x x3 x5");
+        assert_eq!(each[0].window, Some(4));
+        // When the one that goes by the name of the app closes, the next takes it over.
+        let (each, _) = look(&mut seats, &[(5, "x"), (3, "x"), (2, "b")]);
+        assert_eq!((keys(&each).as_str(), each[2].window), ("a b x x5", Some(3)));
+        // Moved by hand, it holds, and so do the names.
+        seats.shift(5, 3);
+        assert_eq!(keys(&look(&mut seats, &[(3, "x"), (5, "x"), (2, "b")]).0), "a b x5 x");
+    }
+    #[test]
+    fn a_dragged_button_moves_within_its_app_and_then_with_it() {
+        let b = |id: &str, h: isize| Button { key: format!("{id}{h}"), id: id.into(), window: (h > 0).then_some(h), ..Default::default() };
+        // Centres at 10, 30, 50, 70, 90: a pin, three windows of one app and one of another.
+        let all = [b("p", 0), b("x", 1), b("x", 2), b("x", 3), b("y", 4)];
+        let row: Vec<(&Button, f32)> = all.iter().enumerate().map(|(i, b)| (b, 10.0 + 20.0 * i as f32)).collect();
+        assert_eq!(shift(&row, 1, 45.0), None, "not yet");
+        assert_eq!(shift(&row, 1, 51.0), Some(Shift::Window(2)));
+        assert_eq!(shift(&row, 1, 75.0), Some(Shift::Window(3)));
+        assert_eq!(shift(&row, 1, 91.0), Some(Shift::App("y".into())), "past the next app, all of them go");
+        assert_eq!(shift(&row, 3, 9.0), Some(Shift::App("p".into())));
+        // Into an app with several windows: once past the middle of them.
+        assert_eq!(shift(&row, 4, 60.0), None);
+        assert_eq!(shift(&row, 4, 49.0), Some(Shift::App("x".into())));
+        assert_eq!(shift(&row, 0, 51.0), Some(Shift::App("x".into())));
+        assert_eq!(shift(&row, 9, 51.0), None);
     }
     #[test]
     fn a_helper_belongs_to_its_app() {

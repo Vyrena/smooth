@@ -63,6 +63,20 @@ pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
     }
 }
 
+/// How wide the titles next to `titled` of `count` icons may be, all of them alike so that nothing twitches when one
+/// changes. Nothing if there is no room to read them: then icons alone are better.
+pub fn fit_titles(count: usize, titled: usize, slot: f32, pad: f32, room: f32, (least, most): (f32, f32)) -> f32 {
+    if titled == 0 {
+        return 0.0;
+    }
+    let each = ((room - pad - count as f32 * slot) / titled as f32).floor().min(most);
+    if each < least {
+        0.0
+    } else {
+        each
+    }
+}
+
 /// Where a dragged thing belongs, given the centres of all things in order (its own included).
 /// A neighbour gives way only once the pointer passes its centre.
 pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
@@ -161,6 +175,14 @@ mod tests {
         assert_eq!(fit_apps(5, 40.0, 10.0, 210.0), 5);
         assert_eq!(fit_apps(6, 40.0, 10.0, 210.0), 4);
         assert_eq!(fit_apps(3, 40.0, 10.0, 0.0), 0);
+    }
+    #[test]
+    fn titles_take_what_is_left() {
+        let fit = |count, titled, room| fit_titles(count, titled, 40.0, 10.0, room, (50.0, 120.0));
+        assert_eq!(fit(5, 3, 1000.0), 120.0, "no wider than needed");
+        assert_eq!(fit(5, 3, 210.0 + 3.0 * 80.5), 80.0);
+        assert_eq!(fit(5, 3, 210.0 + 3.0 * 49.0), 0.0, "better none than a few letters");
+        assert_eq!((fit(5, 0, 1000.0), fit(50, 50, 300.0)), (0.0, 0.0));
     }
     #[test]
     fn neighbours_wait_for_the_pointer() {

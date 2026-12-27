@@ -49,7 +49,7 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
+                let from = matches!(w, What::Windows(..)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
@@ -63,7 +63,8 @@ impl App {
             Act::Close => self.close(true),
 
             Act::App(id) => self.app(&id, at.monitor),
-            Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
+            Act::AppWindow(id, h) => self.app_window(&id, h),
+            Act::Windows(id) => self.open(What::Windows(id, None), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
@@ -129,6 +130,7 @@ impl App {
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
+            Act::AskToClose(h) => wins::close(h),
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);
@@ -454,6 +456,17 @@ impl App {
                 self.poke(id, Poke::Hop(STEP));
                 wins::activate(first);
             }
+        }
+    }
+    /// A click on the button of a single window: bring it forward, or put it away if it is in front.
+    fn app_window(&mut self, id: &str, h: isize) {
+        let front = h == self.st.active && self.st.wins.iter().any(|w| w.hwnd == h && !w.minimized);
+        self.close(false);
+        self.poke(id, if front { Poke::Dip } else { Poke::Hop(STEP) });
+        if front {
+            wins::minimize(h);
+        } else {
+            wins::activate(h);
         }
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.

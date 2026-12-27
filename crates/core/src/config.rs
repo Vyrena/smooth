@@ -197,6 +197,10 @@ pub struct Bar {
     pub icon_size: f32,
     pub magnify: bool,
     pub middle_click_closes: bool,
+    /// One button for all windows of an app, instead of one for each.
+    pub combine: bool,
+    /// The titles of windows next to their icons, where there is room.
+    pub titles: bool,
     pub labels: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
@@ -349,6 +353,8 @@ impl Default for Bar {
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
+            combine: false,
+            titles: true,
             labels: true,
             disk: DiskShows::Free,
             pins: None,
@@ -488,6 +494,16 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn windows_stand_alone_with_titles_unless_told_otherwise() {
+        // Also with settings from a version that did not know about it.
+        let mut c = Config::parse("[bar]\nlabels = false");
+        assert!(!c.bar.combine && c.bar.titles);
+        (c.bar.combine, c.bar.titles) = (true, false);
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(saved.bar.combine && !saved.bar.titles);
     }
 
     #[test]
