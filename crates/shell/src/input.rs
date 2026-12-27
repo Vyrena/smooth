@@ -4,14 +4,15 @@ use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
-use crate::ui::Role;
+use crate::ui::{Role, Spot};
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::move_item;
+use smooth_core::tasks::{self, Button as AppButton, Shift};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -26,6 +27,7 @@ pub enum Grab {
         win: isize,
         slot: Slot,
         place: Place,
+        /// What it was, see `identity`.
         label: String,
         button: Button,
         x: f32,
@@ -36,7 +38,7 @@ pub enum Grab {
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
     Text(Field, Slot),
-    /// An app being moved along the bar.
+    /// A button of the apps being moved along the bar: its key.
     App(String, isize),
     Island(Island),
     /// A window hanging on the pointer by its picture.
@@ -276,14 +278,14 @@ impl App {
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
         let rest = if calling { 1000 } else { 450 };
         let windows = match &spot {
-            Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
+            Some((act, _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => looked_at(&self.st, act),
             _ => None,
         };
         if self.soft {
             let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
             match (&windows, self.panel()) {
-                (Some(a), Some(What::Windows(b, None))) if a == b => self.cancel(Tick::Unhover),
-                // From one app to the next without waiting.
+                (Some(a), Some(b)) if a == b => self.cancel(Tick::Unhover),
+                // From one button to the next without waiting.
                 (Some(_), Some(What::Windows(..))) => {
                     self.cancel(Tick::Unhover);
                     self.after(Tick::Tip, 60);
@@ -301,6 +303,18 @@ impl App {
             self.after(Tick::Tip, rest);
         }
     }
+    /// The pointer rests on the same place of the bar as before, but another button may have moved there. Then the
+    /// pictures above it belong to somebody else.
+    fn same_button(&mut self, n: usize, over: Option<(isize, Slot, Option<Place>)>) {
+        let Some((_, slot @ Slot::Bar(Island::Apps), Some(place))) = over else { return };
+        if !self.soft || !matches!(self.panel(), Some(What::Windows(..))) || self.waiting(Tick::Tip) || self.waiting(Tick::Unhover) {
+            return;
+        }
+        let spot = self.screens[n].spot(slot, place).map(|(s, _)| (s.act.clone(), s.tip.clone()));
+        if spot.as_ref().and_then(|s| looked_at(&self.st, &s.0)).as_ref() != self.panel() {
+            self.previews(over, spot);
+        }
+    }
     fn hide_tip(&mut self) {
         self.cancel(Tick::Tip);
         if self.shown.tip.take().is_some() {
@@ -316,13 +330,11 @@ impl App {
         }
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         let mon = self.screens[n].m.id;
-        if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
-            if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
-                if self.soft || self.shown.panel.is_none() {
-                    self.open_soft(What::Windows(id.clone(), None), mon, r);
-                }
-                return;
+        if let Some(w) = looked_at(&self.st, &s.act).filter(|_| matches!(slot, Slot::Bar(_))) {
+            if self.soft || self.shown.panel.is_none() {
+                self.open_soft(w, mon, r);
             }
+            return;
         }
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
@@ -393,7 +405,7 @@ impl App {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
+                Grab::Press { win: h, slot, place, label: identity(&spot), button, x, y, drag: spot.drag.clone(), take: spot.take }
             }
         };
     }
@@ -437,7 +449,7 @@ impl App {
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
                 // The page may have changed in the meantime; then this is a different button.
-                if hit != Some((slot, Some(place))) || spot.label != label {
+                if hit != Some((slot, Some(place))) || identity(&spot) != label {
                     return;
                 }
                 let at = At { monitor, slot, from, x, y };
@@ -463,7 +475,8 @@ impl App {
                     }
                     Button::Middle => match spot.act {
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
-                        Act::App(id) => self.act(Act::NewWindow(id), at),
+                        Act::AppWindow(_, h) if self.st.cfg.bar.middle_click_closes => self.act(Act::AskToClose(h), at),
+                        Act::App(id) | Act::AppWindow(id, _) => self.act(Act::NewWindow(id), at),
                         Act::Window(w) => self.act(Act::CloseWindow(w), at),
                         _ => {}
                     },
@@ -474,7 +487,7 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::App(..) => self.drop_app(n),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -498,9 +511,9 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, win) => {
+            Grab::App(_, win) => {
                 if let Some(n) = self.index(win) {
-                    self.drop_app(n, &id);
+                    self.drop_app(n);
                 }
             }
             Grab::Island(..) => {
@@ -561,27 +574,32 @@ impl App {
     }
 
     fn drag_app(&mut self, n: usize, x: f32) {
-        let Grab::App(id, _) = &self.grab else { return };
-        let id = id.clone();
+        let Grab::App(key, _) = &self.grab else { return };
+        let key = key.clone();
         let scale = self.screens[n].scale;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
-            s.page.held = Some(id.clone());
-            s.page.carry(&id, x - s.rect.x, scale)
+            s.page.held = Some(key.clone());
+            s.page.carry(&key, x - s.rect.x, scale)
         });
         // The others make room.
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
-        let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
-        let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
-        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
-        if to != from {
-            let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
-            if let (Some(a), Some(b)) = (place(&self.st, &id), place(&self.st, &centres[to].0)) {
+        let buttons = self.st.buttons_on(self.screens[n].m.id);
+        let painted = s.page.out.spots.iter().filter_map(|p| Some((p.drag.as_deref()?, p.r.cx() + s.rect.x)));
+        let Some((id, window, to)) = shifted(&buttons, painted, &key, x) else { return };
+        match (to, window) {
+            (Shift::Window(to), Some(window)) => self.st.seats.shift(window, to),
+            (Shift::App(to), _) => {
+                let place = |k: &str| self.st.order.iter().position(|o| o == k);
+                let (Some(a), Some(b)) = (place(&id), place(&to)) else { return };
                 move_item(&mut self.st.order, a, b);
                 self.windows();
             }
+            _ => return,
         }
+        // The list of windows is the same as before, only their places are not.
+        self.dirty |= topic::APPS;
     }
-    fn drop_app(&mut self, n: usize, _id: &str) {
+    fn drop_app(&mut self, n: usize) {
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
@@ -1004,6 +1022,7 @@ impl App {
                 if hit == over {
                     if let Some((_, slot, place)) = over {
                         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+                        self.same_button(n, over);
                     }
                 } else {
                     self.point(n, Some((x, y)));
@@ -1322,9 +1341,103 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     }
 }
 
+/// The pictures that belong to a button of the bar: all windows of an app, or the one the button stands for.
+fn looked_at(st: &State, act: &Act) -> Option<What> {
+    match act {
+        Act::App(id) => st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()).then(|| What::Windows(id.clone(), None)),
+        Act::AppWindow(id, h) => st.wins.iter().any(|w| w.hwnd == *h).then(|| What::Windows(id.clone(), Some(*h))),
+        _ => None,
+    }
+}
+
+/// What tells whether a place is still the same between pressing and letting go. The title of a window is no help:
+/// some change it many times a second, and every click on them would be lost.
+fn identity(s: &Spot) -> String {
+    match &s.act {
+        Act::AppWindow(_, h) | Act::Window(h) | Act::CloseWindow(h) => h.to_string(),
+        _ => s.drag.as_ref().unwrap_or(&s.label).clone(),
+    }
+}
+
+/// Whether the button `key`, held at `x`, has to go elsewhere: its app, its window, and where to. `painted` are the
+/// buttons on the bar with their centres. While these are not the ones there should be, the bar has yet to follow the
+/// last change, and going by the old places would undo it.
+fn shifted<'a>(buttons: &[AppButton], painted: impl Iterator<Item = (&'a str, f32)>, key: &str, x: f32) -> Option<(String, Option<isize>, Shift)> {
+    let mut all = buttons.iter();
+    let row: Vec<(&AppButton, f32)> = painted.map(|(k, centre)| all.next().filter(|b| b.key == k).map(|b| (b, centre))).collect::<Option<_>>()?;
+    let from = row.iter().position(|r| r.0.key == key)?;
+    let held = row[from].0;
+    Some((held.id.clone(), held.window, tasks::shift(&row, from, x)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn state() -> State {
+        let mut st = State::new(Default::default(), util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        for (hwnd, id) in [(1, "a"), (2, "a"), (3, "b")] {
+            st.wins.push(wins::Win { hwnd, title: format!("{id}{hwnd}"), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor: 1 });
+            st.owner.insert(hwnd, id.into());
+        }
+        let task = |id: &str, windows: &[isize]| tasks::Task { id: id.into(), windows: windows.to_vec(), pinned: true };
+        st.tasks = vec![task("p", &[]), task("a", &[1, 2]), task("b", &[3])];
+        st.seats.update(&[(3, "b".into()), (2, "a".into()), (1, "a".into())]);
+        st
+    }
+
+    #[test]
+    fn a_button_shows_the_pictures_of_what_it_stands_for() {
+        let st = state();
+        assert_eq!(looked_at(&st, &Act::App("a".into())), Some(What::Windows("a".into(), None)));
+        assert_eq!(looked_at(&st, &Act::AppWindow("a".into(), 2)), Some(What::Windows("a".into(), Some(2))));
+        assert_eq!(looked_at(&st, &Act::App("p".into())), None, "nothing is open");
+        assert_eq!(looked_at(&st, &Act::AppWindow("a".into(), 9)), None, "closed in the meantime");
+        assert_eq!(looked_at(&st, &Act::Window(2)), None);
+    }
+
+    #[test]
+    fn a_title_that_changes_does_not_swallow_clicks() {
+        let spot = |act, label: &str, drag: Option<&str>| Spot {
+            r: Rect::default(),
+            act,
+            alt: Act::None,
+            label: label.into(),
+            detail: String::new(),
+            role: Role::Button,
+            glow: None,
+            value: 0.0,
+            tip: None,
+            drag: drag.map(str::to_string),
+            take: None,
+            pic: None,
+        };
+        let window = |h, title| identity(&spot(Act::AppWindow("a".into(), h), title, Some("a")));
+        assert_eq!(window(1, "| building"), window(1, "/ building"));
+        assert_ne!(window(1, "same"), window(2, "same"));
+        let app = |label| identity(&spot(Act::App("a".into()), label, Some("a")));
+        assert_eq!(app("A, 1 window"), app("A, 2 windows"));
+        assert_ne!(identity(&spot(Act::None, "Pause", None)), identity(&spot(Act::None, "Resume", None)));
+    }
+
+    #[test]
+    fn a_held_button_goes_by_what_is_painted() {
+        let mut st = state();
+        let buttons = st.buttons_on(1);
+        let keys: Vec<String> = buttons.iter().map(|b| b.key.clone()).collect();
+        let painted = |n: usize| keys[..n].iter().enumerate().map(|(i, k)| (k.as_str(), 100.0 * i as f32));
+        // A pin, two windows of `a` and one of `b`.
+        assert_eq!(shifted(&buttons, painted(4), &keys[1], 199.0), None);
+        assert_eq!(shifted(&buttons, painted(4), &keys[1], 201.0), Some(("a".into(), Some(1), Shift::Window(2))));
+        assert_eq!(shifted(&buttons, painted(4), &keys[1], 301.0), Some(("a".into(), Some(1), Shift::App("b".into()))));
+        assert_eq!(shifted(&buttons, painted(4), &keys[0], 151.0), Some(("p".into(), None, Shift::App("a".into()))));
+        // The last one did not fit on the bar.
+        assert_eq!(shifted(&buttons, painted(3), &keys[1], 301.0), Some(("a".into(), Some(1), Shift::Window(2))));
+        assert_eq!(shifted(&buttons, painted(1), &keys[1], 301.0), None);
+        // Moved, but not painted yet: the same pointer must not move it back.
+        st.seats.shift(1, 2);
+        assert_eq!(shifted(&st.buttons_on(1), painted(4), &keys[1], 201.0), None);
+    }
 
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {

@@ -3,6 +3,23 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+This version comes from a fork of Smooth and is made from 0.6.0.
+
+### New
+
+- Every window has a button of its own on the bar. Those of an app stand side by side and stay where they are, whichever window is in
+  front. To have one button for all windows of an app again, turn on "Combine windows" under Settings → Bar → Apps.
+- The title of a window stands next to its icon. When the bar gets full, the titles become shorter, and leave before an icon has to. They
+  can be switched off with "Show window titles" in the same place.
+- A click on such a button brings its window forward or puts it away. Pointing at it shows that window alone, and its menu can close just that one.
+- Drag a button to move it among the windows of its app, or further to move the whole app.
+
+### Better
+
+- New versions come from the fork, so an update does not bring the combined buttons back.
+
 ## 0.6.0
 
 ### New

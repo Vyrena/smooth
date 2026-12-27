@@ -829,7 +829,7 @@ impl App {
             if h != self.st.active && self.st.attention.insert(h) {
                 self.dirty |= topic::APPS;
                 if let Some(id) = self.st.owner.get(&h).cloned() {
-                    self.poke(&id, Poke::Hop(LEAP));
+                    self.poke(&id, Some(h), Poke::Hop(LEAP));
                 }
             }
             return;
@@ -866,10 +866,15 @@ impl App {
         }
         still
     }
-    /// Let the icon of an app feel something, wherever it can be seen.
-    pub fn poke(&mut self, id: &str, p: Poke) {
+    /// Let the icon of an app feel something, wherever it can be seen: of one window, or `None` for all it has.
+    pub fn poke(&mut self, id: &str, window: Option<isize>, p: Poke) {
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
-            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
+            let buttons = self.st.buttons_on(s.m.id);
+            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| {
+                for b in buttons.iter().filter(|b| feels(b, id, window)) {
+                    let _ = s.page.poke(cx, &b.key, p);
+                }
+            });
         }
     }
     /// The icon hops until the app has a new window, or it takes too long.
@@ -889,7 +894,7 @@ impl App {
             let on = *left > 0 && self.open_windows(id) <= *had;
             if on {
                 *left -= 1;
-                self.poke(id, Poke::Hop(LEAP));
+                self.poke(id, None, Poke::Hop(LEAP));
             }
             on
         });
@@ -2171,6 +2176,10 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
+        if was.bar.combine != now.bar.combine && matches!(self.grab, crate::input::Grab::App(..)) {
+            // The button in the hand is about to become another one.
+            self.let_go();
+        }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
@@ -2262,9 +2271,30 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
     (listening && playing).then_some(incoming)
 }
 
+/// Whether a button moves when something happens to an app, or to one window of it. Buttons of other windows stay
+/// still, but one for the whole app moves with each.
+fn feels(b: &smooth_core::tasks::Button, id: &str, window: Option<isize>) -> bool {
+    b.id == id && (window.is_none() || b.window.is_none() || b.window == window)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_button_of_the_window_moves() {
+        use smooth_core::tasks::{combined, Seats, Task};
+        let tasks = [Task { id: "a".into(), windows: vec![1, 2], pinned: false }, Task { id: "b".into(), windows: vec![3], pinned: false }, Task { id: "c".into(), windows: vec![], pinned: true }];
+        let mut seats = Seats::default();
+        seats.update(&[(3, "b".into()), (2, "a".into()), (1, "a".into())]);
+        let (each, whole) = (seats.buttons(&tasks), combined(&tasks));
+        let moves = |all: &[smooth_core::tasks::Button], id: &str, w| all.iter().filter(|b| feels(b, id, w)).map(|b| b.windows.clone()).collect::<Vec<_>>();
+        assert_eq!(moves(&each, "a", Some(2)), [[2]]);
+        assert_eq!(moves(&each, "a", None), [[1], [2]], "it is being started once more");
+        assert_eq!(moves(&whole, "a", Some(2)), [[1, 2]]);
+        // Pinned here while its window is on another screen.
+        assert_eq!(moves(&each, "c", Some(9)).len(), 1);
+    }
 
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {

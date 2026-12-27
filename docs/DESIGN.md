@@ -171,6 +171,21 @@ The bar reserves its strip as an ordinary app bar, so maximised windows end abov
 When our tray host forwards an app bar message to Explorer, it re-allocates the shared `APPBARDATA` block for Explorer's process and
 copies Explorer's updated rectangle back, so in-process, elevated, and third-party app bars work without spawning helper processes.
 
+## Buttons of windows
+
+The bar has a button for each app (`tasks::combined`) or, unless *Combine windows* is on, for each window (`Seats::buttons`). Both are the same
+`Button`; the one of a window also says which.
+
+- Windows lists windows front to back, so their order changes with every click. `Seats` keeps an arrangement of its own: windows that are
+  known stay where they are, new ones go to the end of their app, and only dragging changes it. It lasts as long as the windows do and is not saved.
+- The icon of a button keeps its identity between redraws by the *key*, or it could not glide to a new place. The number of the window
+  is part of it, except for one window of each app, which goes by the name of the app alone. That is the key a pinned app has while it is closed, so its
+  icon stays when it opens instead of leaving and coming back.
+- A dragged button first changes places within its app. Once it is past the middle of the next app, all windows of its app go along (`tasks::shift`).
+- All titles have the same width (`layout::fit_titles`): what the other islands and the icons leave, shared out, up to a limit. A width that followed the text
+  would move the whole row whenever a page in a browser changes its title. Below the width at which a title can still be read there
+  are none, and only when the icons do not fit either do the last ones move behind the button for more.
+
 ## Hiding
 
 What a screen shows of the bar is one of four things (`Side` in `shell/overlay.rs`): all of it, only the pill, only a panel in the middle

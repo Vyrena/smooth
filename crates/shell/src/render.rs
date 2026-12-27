@@ -88,6 +88,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        // Without most of the small islands, so that there is room for them.
+        "bar-titles" => {
+            st.cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps, Island::Ai];
+            return Some(vec![]);
+        }
+        "bar-combined" => {
+            st.cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps, Island::Ai];
+            st.cfg.bar.combine = true;
+            return Some(vec![]);
+        }
+        "bar-icons" => {
+            st.cfg.bar.titles = false;
+            return Some(vec![]);
+        }
+        "bar-full" => {
+            crowd(st);
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -148,6 +166,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into(), None),
+        "window" => What::Windows("Notes".into(), Some(62)),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
@@ -483,6 +502,27 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
     })?;
     Ok((pw, ph, px))
+}
+
+/// More windows, with the long titles they have in real life, and little else on the bar.
+fn crowd(st: &mut State) {
+    st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Ai, Island::Status, Island::ShowDesktop];
+    let more = [
+        (43, "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "cargo test --workspace --locked"),
+        (71, "MSEdge", "How to prune tomatoes: a guide for beginners – The Allotment"),
+        (72, "MSEdge", "Pull requests · garden/planner"),
+        (73, "MSEdge", "Письмо от бабушки – Почта"),
+    ];
+    for (hwnd, id, title) in more {
+        st.owner.insert(hwnd, id.into());
+        st.wins.push(os::wins::Win { hwnd, title: title.into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: hwnd == 72, monitor: 1 });
+        if let Some(t) = st.tasks.iter_mut().find(|t| t.id == id) {
+            t.windows.push(hwnd);
+        }
+    }
+    st.active = 71;
+    let pairs: Vec<_> = st.tasks.iter().rev().flat_map(|t| t.windows.iter().rev().map(|w| (*w, t.id.clone()))).collect();
+    st.seats.update(&pairs);
 }
 
 /// A made-up day, so that every view has something to show.

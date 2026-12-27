@@ -20,8 +20,8 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
         What::Weather => (400.0, 376.0),
-        What::Windows(id, _) => {
-            let n = st.windows_on(id, ctx.monitor).len().max(1);
+        What::Windows(id, one) => {
+            let n = listed(st, id, *one, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
             let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
@@ -57,7 +57,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
         What::Weather => return weather(ui, a),
-        What::Windows(id, _) => return app_windows(ui, id),
+        What::Windows(id, one) => return app_windows(ui, id, *one),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
                 preview(ui, w, ui.p.area(), false, None);
@@ -146,12 +146,15 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
                 let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
-                let name = st.app_name(&t.id);
-                let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
+                let name = st.button_name(t);
+                let (label, title) = button_words(st, t);
+                let s = ui.spot(r, &label, 14.0, button_act(t));
+                s.detail = title;
+                s.tip = Some(name.clone());
                 s.alt = Act::Open(What::Menu(Menu::App(t.id.clone(), t.window)));
                 ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
                 ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
-                if !t.windows.is_empty() {
+                if t.open() {
                     let col = if st.alert(t) { c.warn } else { c.accent };
                     ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
                 }
@@ -462,10 +465,18 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
     (matches.next().is_none() && (p.can_prev || p.can_play_pause || p.can_next)).then_some(p)
 }
 
-/// All windows of one app, as live pictures.
-fn app_windows(ui: &mut Ui, id: &str) {
+/// The windows of an app, or the one whose button is pointed at.
+fn listed<'a>(st: &'a State, id: &str, one: Option<isize>, monitor: isize) -> Vec<&'a Win> {
+    match one {
+        Some(h) => st.wins.iter().filter(|w| w.hwnd == h).collect(),
+        None => st.windows_on(id, monitor),
+    }
+}
+
+/// Windows of one app, as live pictures.
+fn app_windows(ui: &mut Ui, id: &str, one: Option<isize>) {
     let (st, c) = (ui.st, ui.c);
-    let list = st.windows_on(id, ui.ctx.monitor);
+    let list = listed(st, id, one, ui.ctx.monitor);
     let mut area = ui.p.area();
     let player = preview_player(st, id);
     if let Some(p) = player {
@@ -566,6 +577,23 @@ mod tests {
         st.players[1].app = "Work.Id".into();
         assert!(preview_player(&st, "Player").is_none());
         assert_eq!(preview_player(&st, "Work").unwrap().key, 2);
+    }
+
+    #[test]
+    fn the_button_of_a_window_shows_that_one_alone() {
+        let mut st = example();
+        st.players.clear();
+        for h in [2, 3] {
+            st.owner.insert(h, "Player".into());
+            st.wins.push(Win { hwnd: h, ..st.wins[0].clone() });
+        }
+        let ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, title: 0.0 };
+        let shown = |st: &State, one| listed(st, "Player", one, 1).iter().map(|w| w.hwnd).collect::<Vec<_>>();
+        assert_eq!((shown(&st, None), shown(&st, Some(2))), (vec![1, 2, 3], vec![2]));
+        let wide = |st: &State, one| size(st, ctx, &What::Windows("Player".into(), one)).0;
+        assert_eq!((wide(&st, None), wide(&st, Some(2))), (3.0 * 236.0 + 20.0, 256.0));
+        st.wins.retain(|w| w.hwnd != 2);
+        assert_eq!((shown(&st, Some(2)), wide(&st, Some(2))), (vec![], 256.0), "it has just been closed");
     }
 
     #[test]

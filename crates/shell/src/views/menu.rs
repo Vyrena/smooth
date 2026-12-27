@@ -33,7 +33,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     match m {
-        Menu::App(id, _) => {
+        Menu::App(id, window) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
             let windows = st.windows_on(id, monitor).len();
             let open = windows > 0;
@@ -58,7 +58,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
                 v.push(None);
-                v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
+                if let Some(h) = window {
+                    v.push(i(g::CLOSE, tr("Close"), Act::AskToClose(*h)));
+                }
+                if windows > 1 || window.is_none() {
+                    v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
+                }
                 // Explorer is also the desktop.
                 if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
                     v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
@@ -189,5 +194,36 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_platform::wins::Win;
+
+    #[test]
+    fn the_button_of_a_window_closes_that_one() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        for (hwnd, id) in [(1, "a"), (2, "a"), (3, "b")] {
+            st.wins.push(Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor: 1 });
+            st.owner.insert(hwnd, id.into());
+        }
+        // How it closes: one window, or all of the app. And whether there is a way to see all of them.
+        let closes = |id: &str, w| {
+            let v: Vec<Item> = items(&st, 1, &Menu::App(id.into(), w)).into_iter().flatten().collect();
+            let how = v.iter().filter_map(|i| match &i.act {
+                Act::AskToClose(h) => Some(format!("{} {h}", i.label)),
+                Act::CloseApp(a) => Some(format!("{} {a}", i.label)),
+                _ => None,
+            });
+            (how.collect::<Vec<_>>().join(", "), v.iter().any(|i| matches!(i.act, Act::Windows(_))))
+        };
+        assert_eq!(closes("a", Some(2)), ("Close 2, Close all windows a".into(), true));
+        assert_eq!(closes("b", Some(3)), ("Close 3".into(), false));
+        assert_eq!(closes("a", None), ("Close all windows a".into(), true));
+        assert_eq!(closes("b", None), ("Close b".into(), false));
+        assert_eq!(closes("pin", None), (String::new(), false));
     }
 }

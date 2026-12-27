@@ -3,6 +3,14 @@
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
 <p align="center"><a href="https://github.com/fursonek/smooth/releases/latest">Download</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
 
+> **This is a fork** of [fursonek/smooth](https://github.com/fursonek/smooth), made from version 0.6.0. On the bar every window has a button of
+> its own, with its title next to the icon. Where there is no room for titles, the icons stay. *Settings → Bar → Apps* has a switch for each:
+> *Combine windows* and *Show window titles*. Everything else is the original.
+>
+> The download links on this page lead to the original, which does not have this. To get this version, install [Rust](https://rustup.rs) and the
+> Visual Studio C++ build tools, then run `cargo build --release -p smooth-shell` and start `target\release\smooth.exe`. It looks for
+> new versions in this fork only.
+
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
@@ -156,7 +164,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/Vyrena/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |

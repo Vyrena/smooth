@@ -9,11 +9,18 @@ use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
+use smooth_core::tasks::Button;
 use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// How wide the title next to an icon may be, with the space after it. In less there is room for a letter or two.
+pub const TITLE: (f32, f32) = (48.0, 160.0);
+/// Next to a panel or a notification it may be as narrow as this. That passes, and is quieter than titles that go and come back.
+pub const TITLE_TIGHT: f32 = 30.0;
+/// As wide as the pill is most of the time.
+pub const PILL_ROOM: f32 = 240.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -456,6 +463,20 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
+/// What a click on a button of the apps does.
+pub fn button_act(b: &Button) -> Act {
+    match b.window {
+        Some(h) => Act::AppWindow(b.id.clone(), h),
+        None => Act::App(b.id.clone()),
+    }
+}
+/// The name of a button for those who cannot see it, and its title, which may change at any time.
+pub fn button_words(st: &State, b: &Button) -> (String, String) {
+    let (name, title) = (st.app_name(&b.id), st.button_name(b));
+    let label = if b.open() && b.window.is_none() { format!("{name}, {}", plural(b.windows.len() as u64, "window", "windows")) } else { name.clone() };
+    (label, if title == name { String::new() } else { title })
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
@@ -470,24 +491,35 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let tasks = st.buttons_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(SLOT, |ui, r| {
+        let titled = t.open() && ctx.title > 0.0;
+        f.add(if titled { SLOT + ctx.title } else { SLOT }, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
-            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+            let place = r.center(r.w - 4.0, 34.0);
+            if titled {
+                if on {
+                    ui.p.fill(place, 11.0, c.track);
+                }
+                let away = t.windows.iter().all(|h| st.wins.iter().any(|w| w.hwnd == *h && w.minimized));
+                ui.text(&st.button_name(t), rect(r.x + SLOT, r.y - 1.0, ctx.title - 10.0, r.h), 12.5, 400, if away { c.dim } else { c.text });
+            }
+            let (label, title) = button_words(st, t);
+            let s = ui.spot(place, &label, 11.0, button_act(t));
+            s.detail = title;
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone(), t.window)));
-            s.tip = Some(name.clone());
-            s.drag = Some(t.id.clone());
+            s.tip = (!titled).then(|| name.clone());
+            s.drag = Some(t.key.clone());
             s.pic = s.drag.clone();
+            let r = rect(r.x, r.y, SLOT, r.h);
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
-            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
-            if !t.windows.is_empty() {
+            ui.out.sprites.push(Sprite { key: t.key.clone(), r: icon, draw, magnify: true });
+            if t.open() {
                 let w = if on {
                     16.0
                 } else if t.windows.len() > 1 {
@@ -502,7 +534,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.key), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
             }
         });
     }
@@ -777,6 +809,27 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+    }
+
+    #[test]
+    fn a_button_says_whose_window_it_is_and_which() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.names.insert("notes".into(), "Notes".into());
+        for h in [1, 2] {
+            let title = format!("List {h}");
+            st.wins.push(smooth_platform::wins::Win { hwnd: h, title, aumid: String::new(), exe: String::new(), pid: 1, minimized: false, monitor: 1 });
+        }
+        let b = |window, windows: &[isize]| Button { id: "notes".into(), window, windows: windows.to_vec(), ..Default::default() };
+        let words = |b: &Button| button_words(&st, b);
+        // The title may change while the mouse button is held, so it is no part of the name.
+        assert_eq!(words(&b(Some(2), &[2])), ("Notes".into(), "List 2".into()));
+        assert_eq!(words(&b(None, &[1, 2])), ("Notes, 2 windows".into(), String::new()));
+        assert_eq!(words(&b(None, &[1])), ("Notes, 1 window".into(), "List 1".into()));
+        assert_eq!(words(&b(None, &[])), ("Notes".into(), String::new()));
+        assert!(matches!(button_act(&b(Some(2), &[2])), Act::AppWindow(id, 2) if id == "notes"));
+        assert!(matches!(button_act(&b(None, &[1, 2])), Act::App(_)));
     }
 
     #[test]

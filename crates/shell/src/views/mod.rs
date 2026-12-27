@@ -57,7 +57,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Update => tr("New version").into(),
         What::Quick(_) => tr("Quick settings").into(),
         What::Weather => tr("Weather").into(),
-        What::Windows(id, _) => st.app_name(id),
+        What::Windows(id, w) => st.wins.iter().find(|x| Some(x.hwnd) == *w).map_or_else(|| st.app_name(id), |x| x.title.clone()),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
         What::Settings(_) => tr("Settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),

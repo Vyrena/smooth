@@ -131,6 +131,11 @@ impl App {
             }
             Act::ShowDesktop => self.show_desktop(),
             Act::AskToClose(h) => wins::close(h),
+            // With the only picture there is nothing left to look at, and the button stays until the window is gone.
+            Act::CloseWindow(h) if matches!(self.panel(), Some(What::Windows(_, Some(w))) if *w == h) => {
+                self.close(!self.soft);
+                wins::close(h);
+            }
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);
@@ -442,18 +447,19 @@ impl App {
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
                 self.close(false);
-                self.poke(id, Poke::Dip);
+                self.poke(id, Some(w[i]), Poke::Dip);
                 wins::minimize(w[i]);
             }
             Some(_) => {
                 self.close(false);
-                self.poke(id, Poke::Hop(STEP));
                 // The one at the very back comes next, so clicking again goes through all of them.
-                wins::activate(*w.last().unwrap());
+                let last = *w.last().unwrap();
+                self.poke(id, Some(last), Poke::Hop(STEP));
+                wins::activate(last);
             }
             None => {
                 self.close(false);
-                self.poke(id, Poke::Hop(STEP));
+                self.poke(id, Some(first), Poke::Hop(STEP));
                 wins::activate(first);
             }
         }
@@ -462,7 +468,7 @@ impl App {
     fn app_window(&mut self, id: &str, h: isize) {
         let front = h == self.st.active && self.st.wins.iter().any(|w| w.hwnd == h && !w.minimized);
         self.close(false);
-        self.poke(id, if front { Poke::Dip } else { Poke::Hop(STEP) });
+        self.poke(id, Some(h), if front { Poke::Dip } else { Poke::Hop(STEP) });
         if front {
             wins::minimize(h);
         } else {
@@ -477,7 +483,7 @@ impl App {
             return self.launch(id.to_string(), false);
         };
         self.close(false);
-        self.poke(id, Poke::Hop(STEP));
+        self.poke(id, Some(w), Poke::Hop(STEP));
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
