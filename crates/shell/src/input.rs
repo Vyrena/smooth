@@ -599,6 +599,12 @@ impl App {
         // The list of windows is the same as before, only their places are not.
         self.dirty |= topic::APPS;
     }
+    /// The window whose button is being dragged.
+    pub fn held(&self) -> Option<isize> {
+        let Grab::App(key, win) = &self.grab else { return None };
+        let monitor = self.screens[self.index(*win)?].m.id;
+        self.st.buttons_on(monitor).into_iter().find(|b| b.key == *key)?.window
+    }
     fn drop_app(&mut self, n: usize) {
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
@@ -1382,7 +1388,7 @@ mod tests {
         }
         let task = |id: &str, windows: &[isize]| tasks::Task { id: id.into(), windows: windows.to_vec(), pinned: true };
         st.tasks = vec![task("p", &[]), task("a", &[1, 2]), task("b", &[3])];
-        st.seats.update(&[(3, "b".into()), (2, "a".into()), (1, "a".into())]);
+        st.seats.update(&[(3, "b".into()), (2, "a".into()), (1, "a".into())], |_| false);
         st
     }
 

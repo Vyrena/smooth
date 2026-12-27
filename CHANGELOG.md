@@ -12,12 +12,14 @@ This version comes from a fork of Smooth and is made from 0.6.0.
 - Every window has a button of its own on the bar. Those of an app stand side by side and stay where they are, whichever window is in
   front. To have one button for all windows of an app again, turn on "Combine windows" under Settings → Bar → Apps.
 - The title of a window stands next to its icon. When the bar gets full, the titles become shorter, and leave before an icon has to. They
-  can be switched off with "Show window titles" in the same place.
+  can be switched off with "Show window titles" in the same place. While they are shown, icons do not grow under the pointer.
 - A click on such a button brings its window forward or puts it away. Pointing at it shows that window alone, and its menu can close just that one.
 - Drag a button to move it among the windows of its app, or further to move the whole app.
 
 ### Better
 
+- Buttons keep their places when you go to another virtual desktop and back.
+- A dialog with a button of its own is the one that is marked while you use it, not the window it belongs to.
 - New versions come from the fork, so an update does not bring the combined buttons back.
 
 ## 0.6.0

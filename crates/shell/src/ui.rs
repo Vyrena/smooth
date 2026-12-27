@@ -187,6 +187,8 @@ pub struct Ctx {
     pub apps: usize,
     /// How wide the titles next to them are; 0 without.
     pub title: f32,
+    /// How wide the words of a notification in the pill may be.
+    pub words: f32,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,

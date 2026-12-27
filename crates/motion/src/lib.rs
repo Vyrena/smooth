@@ -113,6 +113,11 @@ impl Animated {
     pub fn set(&mut self, value: f32) {
         *self = Self { target: value, from: value, velocity: 0.0, instant: true, ..*self };
     }
+    /// Put it `by` further along, as fast as it was. What it is measured from has moved the other way.
+    pub fn shift(&mut self, now: Instant, by: f32) {
+        let (x, v) = self.at(now);
+        *self = Self { from: x + by, velocity: v, target: self.target + by, start: now, ..*self };
+    }
     /// Head for `target`, keeping position and velocity. Returns the starting velocity.
     pub fn go(&mut self, now: Instant, target: f32, spring: Option<Spring>) -> f32 {
         let Some(spring) = spring else {
@@ -289,6 +294,22 @@ mod tests {
         a.go(mid, 20.0, Some(Spring::new(19.0, 1.0)));
         let (x2, v2) = a.at(mid);
         assert!((x - x2).abs() < 1e-3 && (v - v2).abs() < 1e-2 && v > 0.0);
+    }
+
+    #[test]
+    fn a_shift_keeps_the_speed() {
+        let (t0, spring) = (Instant::now(), Some(Spring::new(15.0, 0.75)));
+        let mut a = Animated::new(0.0);
+        a.shift(t0, 80.0);
+        assert_eq!(a.value(t0), 80.0);
+        a.go(t0, 0.0, spring);
+        let mid = t0 + Duration::from_millis(60);
+        let (x, v) = a.at(mid);
+        a.shift(mid, 30.0);
+        a.go(mid, 0.0, spring);
+        let (x2, v2) = a.at(mid);
+        assert!((x + 30.0 - x2).abs() < 1e-3 && (v - v2).abs() < 1e-2 && v < 0.0);
+        assert_eq!((a.target(), a.value(mid + Duration::from_secs(5))), (0.0, 0.0));
     }
 
     #[test]

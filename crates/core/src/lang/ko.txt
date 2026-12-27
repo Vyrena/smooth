@@ -308,6 +308,7 @@ The pill still comes out for notifications, codes and the volume. = 알림, 코�
 Islands = 섬
 Drag islands along the bar to arrange them. = 바에서 섬을 끌어 순서를 바꾸세요.
 Magnify icons = 아이콘 확대
+Not while window titles are shown = 창 제목이 표시되는 동안에는 적용되지 않습니다.
 Combine windows = 창 묶기
 One button for all windows of an app = 앱의 모든 창을 버튼 하나로 표시합니다.
 Show window titles = 창 제목 표시

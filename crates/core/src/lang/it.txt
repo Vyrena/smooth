@@ -306,6 +306,7 @@ The pill still comes out for notifications, codes and the volume. = La pillola c
 Islands = Isole
 Drag islands along the bar to arrange them. = Trascina le isole lungo la barra per ordinarle.
 Magnify icons = Ingrandisci icone
+Not while window titles are shown = Non quando sono visibili i titoli delle finestre
 Combine windows = Raggruppa finestre
 One button for all windows of an app = Un solo pulsante per tutte le finestre di un'app
 Show window titles = Mostra i titoli delle finestre

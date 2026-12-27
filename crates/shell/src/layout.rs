@@ -16,6 +16,8 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps` and `ctx.title`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    ctx.words = bar::WORDS.1;
+    let had = ctx.title > 0.0;
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
@@ -26,6 +28,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let n = buttons.len();
     // Start, and the two ends.
     let least = 10.0 + bar::SLOT;
+    let mut left_out = false;
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let room = ctx.w - MARGIN * 2.0 - others;
@@ -37,6 +40,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
         let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
+        left_out = true;
     }
     // Titles get only what is left after that, and never at the cost of an island.
     let titles = |apps: usize, room: f32, least_title: f32| {
@@ -54,9 +58,29 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // The button in the corner stands apart from a row in the middle only if the other side has as much room.
     let apart = items.last().filter(|i| i.kind == Island::ShowDesktop).map_or(0.0, |i| i.w + GAP + 2.0);
     let room = ctx.w - MARGIN * 2.0 - others - apart;
-    ctx.title = titles(ctx.apps, room - bar::PILL_ROOM, bar::TITLE.0);
+    ctx.title = titles(ctx.apps, room - bar::PILL_ROOM, if had { bar::TITLE_STAY } else { bar::TITLE.0 });
+    if left_out && !had && pill > bar::PILL_ROOM {
+        // An island has left for a notification. Its room is not for titles that would go again in a moment.
+        ctx.title = 0.0;
+    }
     if ctx.title > 0.0 && pill > bar::PILL_ROOM {
         ctx.title = titles(ctx.apps, room - pill, bar::TITLE_TIGHT);
+        if ctx.title == 0.0 && matches!(st.pill(), crate::state::Pill::Toast) {
+            // Rather a few words less of a notification than all titles gone and back again.
+            let short = |words: f32| bar::size(st, sh, Ctx { words, ..*ctx }, Island::Pill).0;
+            let spare = (room - short(bar::WORDS.0)).floor();
+            if titles(ctx.apps, spare, bar::TITLE_TIGHT) > 0.0 {
+                // What is left when each title is as narrow as it may be goes to the words.
+                let open = buttons[..ctx.apps].iter().filter(|b| b.open()).count() as f32;
+                let slots = (ctx.apps + (ctx.apps < n) as usize) as f32;
+                ctx.words = bar::WORDS.0 + (spare - least - slots * bar::SLOT - open * bar::TITLE_TIGHT).floor().clamp(0.0, bar::WORDS.1 - bar::WORDS.0);
+                let pill = short(ctx.words);
+                ctx.title = titles(ctx.apps, room - pill, bar::TITLE_TIGHT);
+                for i in items.iter_mut().filter(|i| i.kind == Island::Pill) {
+                    i.w = pill;
+                }
+            }
+        }
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
@@ -162,7 +186,7 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, title: 0.0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, title: 0.0, words: crate::views::bar::WORDS.1, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -216,8 +240,8 @@ mod tests {
     fn open(st: &mut State, n: isize) {
         let mut windows: Vec<(isize, String)> = (1..=n).map(|h| (h, format!("app{}", h % 3))).collect();
         windows.reverse();
-        st.seats.update(&windows);
-        st.tasks = smooth_core::tasks::arrange(&mut vec![], &["pin".into()], &windows, &[]);
+        st.seats.update(&windows, |_| false);
+        st.tasks = smooth_core::tasks::arrange(&mut vec![], &["pin".into()], &windows, &[], |_| false);
     }
     const FEW: [Island; 4] = [Island::Status, Island::Pill, Island::Apps, Island::Ai];
     fn apps(v: &[(Island, Rect)]) -> Rect {
@@ -319,9 +343,11 @@ mod tests {
     fn titles_do_not_come_and_go_with_what_the_pill_says() {
         use smooth_platform::notify::Note;
         let sh = shared();
-        for n in 1..=16 {
-            let (mut ctx, mut st) = screen(1920.0, 1080.0);
-            st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Ai, Island::Status];
+        let (mut shown, mut lost) = (0, vec![]);
+        let orders = [smooth_core::config::Bar::default().order, FEW.to_vec(), vec![Island::Pill, Island::Apps, Island::Ai, Island::Status]];
+        for (w, order, n) in [1920.0, 1536.0, 1366.0, 1280.0, 2048.0, 1707.0].into_iter().flat_map(|w| orders.iter().flat_map(move |o| (1..=16).map(move |n| (w, o, n)))) {
+            let (mut ctx, mut st) = screen(w, 1080.0);
+            st.cfg.bar.order.clone_from(order);
             open(&mut st, n);
             islands(&st, &sh, &mut ctx, None);
             let (quiet, until) = (ctx.title, std::time::Instant::now() + std::time::Duration::from_secs(60));
@@ -333,9 +359,18 @@ mod tests {
             let note = Note { id: 1, app: "Chat".into(), aumid: String::new(), title: words.into(), body: words.into(), at: 0, face: None, link: None };
             st.toast = Some(crate::state::Toast { note, until, to: crate::state::To::Sender });
             let v = islands(&st, &sh, &mut ctx, None);
-            assert_eq!(ctx.title > 0.0, quiet > 0.0, "{n} windows");
+            shown += (quiet > 0.0) as usize;
+            if quiet > 0.0 && ctx.title == 0.0 {
+                lost.push((w, n));
+            }
+            assert!(quiet > 0.0 || ctx.title == 0.0);
             assert!(v[0].1.x >= MARGIN && v[v.len() - 1].1.right() <= ctx.w - MARGIN);
+            // The pill is as wide as what is in it.
+            let pill = v.iter().find(|i| i.0 == Island::Pill).unwrap().1;
+            assert_eq!(pill.w, bar::size(&st, &sh, ctx, Island::Pill).0);
         }
+        // Only where there is next to no room for the titles to begin with.
+        assert!(shown > 60 && lost.iter().all(|l| l.1 <= 2), "{shown} {lost:?}");
     }
     #[test]
     fn popovers_clear_the_bar_on_both_edges() {

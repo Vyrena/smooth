@@ -309,6 +309,7 @@ The pill still comes out for notifications, codes and the volume. = 收到通知
 Islands = 任务栏组件
 Drag islands along the bar to arrange them. = 在任务栏上拖动组件即可调整顺序。
 Magnify icons = 放大图标
+Not while window titles are shown = 显示窗口标题时不生效
 Combine windows = 合并窗口
 One button for all windows of an app = 同一应用的所有窗口共用一个按钮
 Show window titles = 显示窗口标题

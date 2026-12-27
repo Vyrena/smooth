@@ -19,6 +19,10 @@ pub const SLOT: f32 = 42.0;
 pub const TITLE: (f32, f32) = (48.0, 160.0);
 /// Next to a panel or a notification it may be as narrow as this. That passes, and is quieter than titles that go and come back.
 pub const TITLE_TIGHT: f32 = 30.0;
+/// As long as titles may stay when there is a little less room again, so that they do not flicker at the limit.
+pub const TITLE_STAY: f32 = 38.0;
+/// How wide the words of a notification may be. It gives way to titles, down to the smaller number.
+pub const WORDS: (f32, f32) = (180.0, 330.0);
 /// As wide as the pill is most of the time.
 pub const PILL_ROOM: f32 = 240.0;
 /// The sprite of the mark, among those of the apps.
@@ -271,7 +275,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
@@ -473,8 +477,10 @@ pub fn button_act(b: &Button) -> Act {
 /// The name of a button for those who cannot see it, and its title, which may change at any time.
 pub fn button_words(st: &State, b: &Button) -> (String, String) {
     let (name, title) = (st.app_name(&b.id), st.button_name(b));
-    let label = if b.open() && b.window.is_none() { format!("{name}, {}", plural(b.windows.len() as u64, "window", "windows")) } else { name.clone() };
-    (label, if title == name { String::new() } else { title })
+    let same = title == name;
+    // A window called like its app would sound like an app that is closed.
+    let label = if b.open() && (b.window.is_none() || same) { format!("{name}, {}", plural(b.windows.len() as u64, "window", "windows")) } else { name.clone() };
+    (label, if same || b.window.is_none() && !st.cfg.bar.titles { String::new() } else { title })
 }
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
@@ -584,7 +590,7 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-fn pill(f: &mut Flow, st: &State) {
+fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
@@ -692,7 +698,7 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(13.0);
             let body = n.body.replace('\n', " · ");
-            let w = f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
+            let w = f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, ctx.words).ceil() + 2.0;
             f.add(w, |ui, r| {
                 ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);

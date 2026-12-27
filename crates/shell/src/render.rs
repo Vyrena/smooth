@@ -332,7 +332,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, title: 0.0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { apps: 10, title: 0.0, words: crate::views::bar::WORDS.1, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -470,7 +470,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, title: 0.0, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, title: 0.0, words: crate::views::bar::WORDS.1, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {
@@ -522,7 +522,7 @@ fn crowd(st: &mut State) {
     }
     st.active = 71;
     let pairs: Vec<_> = st.tasks.iter().rev().flat_map(|t| t.windows.iter().rev().map(|w| (*w, t.id.clone()))).collect();
-    st.seats.update(&pairs);
+    st.seats.update(&pairs, |_| false);
 }
 
 /// A made-up day, so that every view has something to show.
@@ -580,7 +580,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         .map(|(i, id)| Task { id: id.clone(), windows: if i % 2 == 0 { (0..1 + i as isize / 3).map(|k| (i * 10) as isize + k + 1).collect() } else { vec![] }, pinned: i < 5 })
         .collect();
     let pairs: Vec<_> = st.tasks.iter().rev().flat_map(|t| t.windows.iter().rev().map(|w| (*w, t.id.clone()))).collect();
-    st.seats.update(&pairs);
+    st.seats.update(&pairs, |_| false);
     for t in &st.tasks {
         for w in &t.windows {
             st.owner.insert(*w, t.id.clone());

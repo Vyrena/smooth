@@ -309,6 +309,7 @@ The pill still comes out for notifications, codes and the volume. = 通知、コ
 Islands = アイランド
 Drag islands along the bar to arrange them. = アイランドはバーの上でドラッグして並べ替えられます。
 Magnify icons = アイコンを拡大する
+Not while window titles are shown = ウィンドウのタイトルが表示されている間は無効
 Combine windows = ウィンドウをまとめる
 One button for all windows of an app = アプリのすべてのウィンドウを1つのボタンにまとめます
 Show window titles = ウィンドウのタイトルを表示

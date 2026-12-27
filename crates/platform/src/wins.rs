@@ -215,8 +215,11 @@ pub fn activate(h: isize) {
 }
 /// Give it the keyboard, whatever state it is in.
 pub fn front(h: isize) {
-    // Bring its open dialog, if there is one.
-    crate::util::foreground(unsafe { GetLastActivePopup(hwnd(h)) });
+    let w = hwnd(h);
+    // Bring its open dialog, if there is one. But one with a button of its own is not meant, unless the window waits for it.
+    let popup = unsafe { GetLastActivePopup(w) };
+    let itself = popup != w && unsafe { windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(w).as_bool() } && on_taskbar(popup);
+    crate::util::foreground(if itself { w } else { popup });
 }
 
 /// Let whoever wants to come to the front, as far as this is ours to give.

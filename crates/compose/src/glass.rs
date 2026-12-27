@@ -267,11 +267,12 @@ impl Glass {
     }
 
     /// Tie content of size `w`×`h` to the resting point: while the glass grows from its bottom
-    /// edge the content stays on that edge and is only uncovered.
-    pub fn pin(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
+    /// edge the content stays on that edge and is only uncovered. `slide`: how far it is from there, as `x`.
+    pub fn pin(&self, v: &ContainerVisual, w: f32, h: f32, slide: &CompositionPropertySet) -> Result<()> {
         v.SetSize(Vector2 { X: w, Y: h })?;
-        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - {h} * g.ay, 0)")))?;
+        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax + s.x, g.py - {h} * g.ay, 0)")))?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
+        x.SetReferenceParameter(h!("s"), slide)?;
         v.StartAnimation(h!("Offset"), &x)
     }
 

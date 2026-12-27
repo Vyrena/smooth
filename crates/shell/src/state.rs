@@ -594,9 +594,10 @@ impl State {
     /// What is written on a button: the title of its window, or the app if it stands for several or none.
     pub fn button_name(&self, b: &Button) -> String {
         match b.windows[..] {
-            [h] => self.wins.iter().find(|w| w.hwnd == h).map(|w| w.title.clone()),
+            [h] => self.wins.iter().find(|w| w.hwnd == h).map(|w| w.title.split_whitespace().collect::<Vec<_>>().join(" ")),
             _ => None,
         }
+        .filter(|t| !t.is_empty())
         .unwrap_or_else(|| self.app_name(&b.id))
     }
     /// The apps with a button on one screen.
@@ -710,7 +711,7 @@ mod tests {
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
         // Each window has a button of its own, only on the screen it is on, unless they are combined.
         let buttons = |st: &State, m| st.buttons_on(m).iter().map(|b| format!("{}{:?}", b.id, b.windows)).collect::<Vec<_>>().join(" ");
-        st.seats.update(&[(10, "a".into()), (11, "a".into()), (12, "b".into())]);
+        st.seats.update(&[(10, "a".into()), (11, "a".into()), (12, "b".into())], |_| false);
         assert_eq!((buttons(&st, 1), buttons(&st, 2)), ("pin[] a[10] b[12]".into(), "a[11]".into()));
         st.cfg.bar.apps_on = AppsOn::Everywhere;
         assert_eq!(buttons(&st, 2), "pin[] a[11] a[10] b[12]");

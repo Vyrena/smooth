@@ -146,11 +146,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
                 let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
-                let name = st.button_name(t);
+                let name = if t.window.is_some() { st.button_name(t) } else { st.app_name(&t.id) };
                 let (label, title) = button_words(st, t);
                 let s = ui.spot(r, &label, 14.0, button_act(t));
                 s.detail = title;
-                s.tip = Some(name.clone());
+                s.tip = t.window.is_some().then(|| name.clone());
                 s.alt = Act::Open(What::Menu(Menu::App(t.id.clone(), t.window)));
                 ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
                 ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
@@ -587,7 +587,7 @@ mod tests {
             st.owner.insert(h, "Player".into());
             st.wins.push(Win { hwnd: h, ..st.wins[0].clone() });
         }
-        let ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, title: 0.0 };
+        let ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, title: 0.0, words: crate::views::bar::WORDS.1 };
         let shown = |st: &State, one| listed(st, "Player", one, 1).iter().map(|w| w.hwnd).collect::<Vec<_>>();
         assert_eq!((shown(&st, None), shown(&st, Some(2))), (vec![1, 2, 3], vec![2]));
         let wide = |st: &State, one| size(st, ctx, &What::Windows("Player".into(), one)).0;
@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn preview_reserves_one_row_per_app_and_respects_screen_height() {
         let mut st = example();
-        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, title: 0.0 };
+        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, title: 0.0, words: crate::views::bar::WORDS.1 };
         let what = What::Windows("Player".into(), None);
         let height = size(&st, ctx, &what).1;
         st.cfg.home.media = false;

@@ -310,6 +310,7 @@ The pill still comes out for notifications, codes and the volume. = A pílula ai
 Islands = Ilhas
 Drag islands along the bar to arrange them. = Arraste as ilhas pela barra para organizá-las.
 Magnify icons = Ampliar ícones
+Not while window titles are shown = Não enquanto os títulos das janelas estão visíveis
 Combine windows = Agrupar janelas
 One button for all windows of an app = Um botão para todas as janelas de um aplicativo
 Show window titles = Mostrar títulos das janelas

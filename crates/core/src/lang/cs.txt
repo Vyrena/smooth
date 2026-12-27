@@ -307,6 +307,7 @@ The pill still comes out for notifications, codes and the volume. = Pilulka se d
 Islands = Ostrůvky
 Drag islands along the bar to arrange them. = Přetahováním ostrůvků po liště je uspořádáte.
 Magnify icons = Zvětšovat ikony při najetí
+Not while window titles are shown = Ne, pokud jsou zobrazeny názvy oken
 Combine windows = Slučovat okna
 One button for all windows of an app = Jedno tlačítko pro všechna okna aplikace
 Show window titles = Zobrazovat názvy oken

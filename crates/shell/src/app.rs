@@ -906,7 +906,9 @@ impl App {
     }
     /// Another window came to the front.
     fn activated(&mut self) {
-        let h = wins::root_owner(wins::foreground());
+        let front = wins::foreground();
+        // Some dialogs have a button of their own. The others count as their main window.
+        let h = if self.st.owner.contains_key(&front) { front } else { wins::root_owner(front) };
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
         }
@@ -1420,8 +1422,10 @@ impl App {
             smooth_core::tasks::pins_first(&mut st.order, &pins);
             self.pins_were.clone_from(&pins);
         }
-        st.seats.update(&pairs);
-        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        let held = self.held();
+        let st = &mut self.st;
+        st.seats.update(&pairs, wins::exists);
+        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps, |id| st.seats.has(id));
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {
                 st.names.insert(id.clone(), util::file_stem(id));
@@ -1438,6 +1442,10 @@ impl App {
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.activated();
+        if held.is_some() && held != self.held() {
+            // The window whose button is in the hand has closed.
+            self.let_go();
+        }
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id, w)) if !self.st.owner.iter().any(|(h, o)| o == id && w.is_none_or(|w| w == *h))) {
             self.close(!self.soft);
@@ -2286,7 +2294,7 @@ mod tests {
         use smooth_core::tasks::{combined, Seats, Task};
         let tasks = [Task { id: "a".into(), windows: vec![1, 2], pinned: false }, Task { id: "b".into(), windows: vec![3], pinned: false }, Task { id: "c".into(), windows: vec![], pinned: true }];
         let mut seats = Seats::default();
-        seats.update(&[(3, "b".into()), (2, "a".into()), (1, "a".into())]);
+        seats.update(&[(3, "b".into()), (2, "a".into()), (1, "a".into())], |_| false);
         let (each, whole) = (seats.buttons(&tasks), combined(&tasks));
         let moves = |all: &[smooth_core::tasks::Button], id: &str, w| all.iter().filter(|b| feels(b, id, w)).map(|b| b.windows.clone()).collect::<Vec<_>>();
         assert_eq!(moves(&each, "a", Some(2)), [[2]]);

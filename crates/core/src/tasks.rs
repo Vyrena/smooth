@@ -1,6 +1,5 @@
 //! Which app buttons the bar shows, and matching windows to apps.
 use crate::layout::{drop_index, move_item};
-use std::collections::HashMap;
 
 /// The app that is also the desktop.
 pub const EXPLORER: &str = "Microsoft.Windows.Explorer";
@@ -13,10 +12,12 @@ pub struct Task {
 }
 
 /// `order` is the user's arrangement and survives between calls; new apps go to its end.
-/// `windows` are `(window, app id)`, front to back.
-pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, String)], hidden: &[String]) -> Vec<Task> {
+/// `windows` are `(window, app id)`, front to back. `away`: does an app have windows that are only out of sight? Then
+/// its place is kept, but it has no button.
+pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, String)], hidden: &[String], away: impl Fn(&str) -> bool) -> Vec<Task> {
     let mut seen = std::collections::HashSet::new();
-    order.retain(|id| (pins.contains(id) || windows.iter().any(|w| w.1 == *id)) && seen.insert(id.clone()));
+    let open = |id: &String| windows.iter().any(|w| w.1 == *id);
+    order.retain(|id| (pins.contains(id) || open(id) || away(id)) && seen.insert(id.clone()));
     for p in pins {
         if !order.contains(p) {
             // After the pin before it, so that pins keep their order when nothing was moved.
@@ -31,7 +32,11 @@ pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, Stri
             order.push(id.clone());
         }
     }
-    order.iter().filter(|id| !hidden.contains(id)).map(|id| Task { id: id.clone(), windows: windows.iter().filter(|w| w.1 == *id).map(|w| w.0).collect(), pinned: pins.contains(id) }).collect()
+    order
+        .iter()
+        .filter(|id| !hidden.contains(id) && (pins.contains(id) || open(id)))
+        .map(|id| Task { id: id.clone(), windows: windows.iter().filter(|w| w.1 == *id).map(|w| w.0).collect(), pinned: pins.contains(id) })
+        .collect()
 }
 
 /// A button on the bar: an app with all its windows, or a single one of them.
@@ -64,25 +69,33 @@ pub fn combined(tasks: &[Task]) -> Vec<Button> {
 #[derive(Clone, Debug, Default)]
 pub struct Seats {
     order: Vec<isize>,
-    /// The window of an app whose button goes by the name of the app alone. So the icon of a pinned app stays when it
-    /// opens, and the first button stays when a second window comes.
-    lead: HashMap<String, isize>,
+    /// Every window and its app, in the order they came. The first one of an app goes by the name of the app alone. So
+    /// the icon of a pinned app stays when it opens, and the first button stays when a second window comes.
+    came: Vec<(isize, String)>,
 }
 impl Seats {
-    /// `windows` are `(window, app id)`, front to back. New ones go to the end.
-    pub fn update(&mut self, windows: &[(isize, String)]) {
-        self.order.retain(|h| windows.iter().any(|w| w.0 == *h));
-        for (h, _) in windows.iter().rev() {
+    /// `windows` are `(window, app id)`, front to back. New ones go to the end. `exists`: is a window that is not among
+    /// them still there? One on another virtual desktop is, and finds its place when it comes back.
+    pub fn update(&mut self, windows: &[(isize, String)], exists: impl Fn(isize) -> bool) {
+        self.came.retain(|(h, _)| windows.iter().any(|w| w.0 == *h) || exists(*h));
+        for (h, id) in windows.iter().rev() {
+            match self.came.iter_mut().find(|c| c.0 == *h) {
+                Some(c) if c.1 != *id => c.1.clone_from(id),
+                Some(_) => {}
+                None => self.came.push((*h, id.clone())),
+            }
+        }
+        let came = &self.came;
+        self.order.retain(|h| came.iter().any(|c| c.0 == *h));
+        for (h, _) in came {
             if !self.order.contains(h) {
                 self.order.push(*h);
             }
         }
-        self.lead.retain(|id, h| windows.iter().any(|w| w.0 == *h && w.1 == *id));
-        for h in &self.order {
-            if let Some((_, id)) = windows.iter().find(|w| w.0 == *h) {
-                self.lead.entry(id.clone()).or_insert(*h);
-            }
-        }
+    }
+    /// Does an app have a window, in sight or not?
+    pub fn has(&self, id: &str) -> bool {
+        self.came.iter().any(|c| c.1 == id)
     }
     /// A button for each window, those of an app side by side. An app without one keeps its own.
     pub fn buttons(&self, tasks: &[Task]) -> Vec<Button> {
@@ -93,10 +106,11 @@ impl Seats {
                 out.extend(combined(std::slice::from_ref(t)));
                 continue;
             }
+            let first = self.came.iter().map(|c| c.0).find(|h| t.windows.contains(h));
             let mut windows = t.windows.clone();
             windows.sort_by_key(place);
             out.extend(windows.into_iter().map(|h| {
-                let key = if self.lead.get(&t.id) == Some(&h) { t.id.clone() } else { format!("{}\t{h}", t.id) };
+                let key = if first == Some(h) { t.id.clone() } else { format!("{}\t{h}", t.id) };
                 Button { key, id: t.id.clone(), window: Some(h), windows: vec![h], pinned: t.pinned }
             }));
         }
@@ -319,19 +333,19 @@ mod tests {
     fn pins_first_then_open_ones() {
         let mut o = vec![];
         let w = [(1, "x".to_string()), (2, "b".into()), (3, "y".into()), (4, "x".into())];
-        let t = arrange(&mut o, &s(&["a", "b"]), &w, &[]);
+        let t = arrange(&mut o, &s(&["a", "b"]), &w, &[], |_| false);
         assert_eq!(ids(&t), "abxy");
         assert_eq!((t[2].windows.as_slice(), t[2].pinned, t[0].windows.len()), (&[1, 4][..], false, 0));
         // Moved by the user: the arrangement holds, a closed app leaves, a new pin finds its place.
         o = s(&["x", "a", "b", "y"]);
-        let t = arrange(&mut o, &s(&["a", "c", "b"]), &w[..2], &[]);
+        let t = arrange(&mut o, &s(&["a", "c", "b"]), &w[..2], &[], |_| false);
         assert_eq!(ids(&t), "xacb");
-        assert_eq!(ids(&arrange(&mut o, &s(&["a"]), &w, &s(&["x"]))), "aby");
+        assert_eq!(ids(&arrange(&mut o, &s(&["a"]), &w, &s(&["x"]), |_| false)), "aby");
     }
     #[test]
     fn a_screen_with_only_its_own_windows() {
         let w = [(1, "x".to_string()), (2, "b".into()), (3, "y".into()), (4, "x".into())];
-        let all = arrange(&mut vec![], &s(&["a", "b"]), &w, &[]);
+        let all = arrange(&mut vec![], &s(&["a", "b"]), &w, &[], |_| false);
         let there = only(&all, false, |h| h == 3 || h == 4);
         assert_eq!(ids(&there), "xy");
         assert_eq!(there[0].windows, [4], "not the one on the other screen");
@@ -346,8 +360,8 @@ mod tests {
         let w = |list: &[(isize, &str)]| list.iter().map(|w| (w.0, w.1.to_string())).collect::<Vec<_>>();
         let (mut order, mut seats) = (vec![], Seats::default());
         let mut look = |seats: &mut Seats, list: &[(isize, &str)]| {
-            seats.update(&w(list));
-            let tasks = arrange(&mut order, &s(&["a", "b"]), &w(list), &[]);
+            seats.update(&w(list), |_| false);
+            let tasks = arrange(&mut order, &s(&["a", "b"]), &w(list), &[], |_| false);
             (seats.buttons(&tasks), combined(&tasks))
         };
         let (each, whole) = look(&mut seats, &[(3, "x"), (2, "b"), (1, "x")]);
@@ -366,6 +380,28 @@ mod tests {
         // Moved by hand, it holds, and so do the names.
         seats.shift(5, 3);
         assert_eq!(keys(&look(&mut seats, &[(3, "x"), (5, "x"), (2, "b")]).0), "a b x5 x");
+    }
+    #[test]
+    fn places_are_kept_for_windows_that_are_out_of_sight() {
+        let w = |list: &[(isize, &str)]| -> Vec<(isize, String)> { list.iter().map(|(h, id)| (*h, id.to_string())).collect() };
+        let (mut order, mut seats) = (vec![], Seats::default());
+        // The windows that exist; what is listed is on this desktop.
+        let mut look = |list: &[(isize, &str)], all: &[isize]| {
+            seats.update(&w(list), |h| all.contains(&h));
+            let tasks = arrange(&mut order, &["p".to_string()], &w(list), &[], |id| seats.has(id));
+            seats.buttons(&tasks).into_iter().map(|b| (b.key, b.window)).collect::<Vec<_>>()
+        };
+        let here = [(4, "y"), (3, "x"), (2, "x"), (1, "x")];
+        let before = look(&here, &[1, 2, 3, 4]);
+        assert_eq!(before.iter().map(|b| b.1).collect::<Vec<_>>(), [None, Some(1), Some(2), Some(3), Some(4)]);
+        // Another desktop, where `y` is not and `x` has a window more.
+        let there = look(&[(5, "x"), (6, "z")], &[1, 2, 3, 4, 5, 6]);
+        assert_eq!(there, [("p".to_string(), None), ("x".to_string(), Some(5)), ("z".to_string(), Some(6))]);
+        // Back, with another window in front.
+        assert_eq!(look(&[(1, "x"), (4, "y"), (3, "x"), (2, "x")], &[1, 2, 3, 4, 5, 6]), before);
+        // What closes in the meantime is forgotten.
+        look(&[], &[2]);
+        assert_eq!(look(&here, &[1, 2, 3, 4]).iter().map(|b| b.1).collect::<Vec<_>>(), [None, Some(2), Some(1), Some(3), Some(4)]);
     }
     #[test]
     fn a_dragged_button_moves_within_its_app_and_then_with_it() {
@@ -420,10 +456,10 @@ mod tests {
     fn pins_that_come_late_still_lead() {
         let w = [(1, "c".to_string()), (2, "x".into()), (3, "a".into())];
         let mut o = vec![];
-        arrange(&mut o, &[], &w, &[]);
+        arrange(&mut o, &[], &w, &[], |_| false);
         let pins = s(&["a", "b", "c"]);
         pins_first(&mut o, &pins);
-        assert_eq!(ids(&arrange(&mut o, &pins, &w, &[])), "abcx");
+        assert_eq!(ids(&arrange(&mut o, &pins, &w, &[], |_| false)), "abcx");
     }
     #[test]
     fn media_owner_needs_one_task_even_with_several_windows() {
