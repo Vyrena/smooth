@@ -633,7 +633,12 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                 let r = r.center(30.0, 30.0);
                 match &st.cover {
                     Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
-                    None => ui.picture(&IconRef::App(t.app.clone()), r),
+                    // Not the icon of the player: next to the apps it would look like one of them.
+                    None => {
+                        let col = music_color(st);
+                        ui.p.fill(r, 9.0, col.alpha(0.2));
+                        ui.p.icon(if t.film() { g::FILM } else { g::SONG }, r, 15.0, col);
+                    }
                 }
             });
             f.gap(10.0);

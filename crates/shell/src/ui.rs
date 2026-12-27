@@ -27,6 +27,8 @@ pub mod g {
     pub const NEXT: char = '\u{F8AD}';
     pub const PREV: char = '\u{F8AC}';
     pub const BELL: char = '\u{EA8F}';
+    pub const SONG: char = '\u{E8D6}';
+    pub const FILM: char = '\u{E8B2}';
     pub const CALENDAR: char = '\u{E787}';
     pub const ADD: char = '\u{E710}';
     pub const DOWNLOAD: char = '\u{E896}';

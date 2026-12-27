@@ -235,8 +235,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
-                if mode != "music" {
-                    st.track = None;
+                match (mode, &mut st.track) {
+                    ("music", _) => {}
+                    // Without a cover: something to watch, and a song.
+                    ("film" | "song", Some(t)) => {
+                        (t.cover, st.cover) = (None, None);
+                        if mode == "film" {
+                            (t.title, t.artist) = ("Live stream - example.com".into(), String::new());
+                        }
+                    }
+                    _ => st.track = None,
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
@@ -615,6 +623,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         title: "Northern Lights".into(),
         artist: "The Quiet Hours".into(),
         cover: Some(cover),
+        video: false,
         playing: true,
         position: 83.0,
         duration: 214.0,

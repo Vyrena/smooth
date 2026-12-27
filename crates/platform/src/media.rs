@@ -7,6 +7,7 @@ use std::time::Instant;
 use windows::core::*;
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::*;
+use windows::Media::MediaPlaybackType;
 use windows::Storage::Streams::*;
 
 type Session = GlobalSystemMediaTransportControlsSession;
@@ -18,6 +19,8 @@ pub struct Track {
     pub title: String,
     pub artist: String,
     pub cover: Option<Arc<Pixels>>,
+    /// The player says that it is a video.
+    pub video: bool,
     pub playing: bool,
     /// Seconds at the moment `at`.
     pub position: f64,
@@ -30,6 +33,10 @@ pub struct Track {
     pub sources: usize,
 }
 impl Track {
+    /// Something to watch rather than a song? Browsers call everything music, but a song says whose it is.
+    pub fn film(&self) -> bool {
+        self.video || self.artist.trim().is_empty()
+    }
     pub fn now(&self) -> f64 {
         let p = self.position + if self.playing { self.at.elapsed().as_secs_f64() } else { 0.0 };
         if self.duration > 0.0 {
@@ -46,6 +53,7 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
+            && self.video == o.video
             && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
                 == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources)
             && (self.now() - o.now()).abs() < 1.5
@@ -197,7 +205,7 @@ impl Drop for Watch {
     }
 }
 
-fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usize) -> Result<Track> {
+fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>, bool), sources: usize) -> Result<Track> {
     let i = s.GetPlaybackInfo()?;
     let c = i.Controls()?;
     let t = s.GetTimelineProperties()?;
@@ -212,6 +220,7 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
         title: song.0.clone(),
         artist: song.1.clone(),
         cover: song.2.clone(),
+        video: song.3,
         playing,
         position: (t.Position()?.Duration as f64 / TICKS + age).max(0.0),
         duration: end.max(0.0),
@@ -240,7 +249,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         }));
         let mut watch: Option<Watch> = None;
         let mut picked: Option<String> = None;
-        let mut song = (String::new(), String::new(), None);
+        let mut song = (String::new(), String::new(), None, false);
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
         let mut transports = Vec::new();
@@ -298,10 +307,11 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                         let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
                         let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
                         let new = p.Thumbnail().ok().and_then(|t| cover(&t));
+                        let video = p.PlaybackType().and_then(|t| t.Value()).is_ok_and(|t| t == MediaPlaybackType::Video);
                         // Keep the same picture object when nothing changed, so nothing is redrawn.
-                        let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref();
+                        let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref() && song.3 == video;
                         if !keep {
-                            song = (title, artist, new.map(Arc::new));
+                            song = (title, artist, new.map(Arc::new), video);
                         }
                     }
                 }
@@ -327,4 +337,29 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_song_says_whose_it_is() {
+        let track = |artist: &str, video| Track {
+            app: "Browser".into(),
+            title: "Something".into(),
+            artist: artist.into(),
+            cover: None,
+            video,
+            playing: true,
+            position: 0.0,
+            duration: 0.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        };
+        assert!(!track("The Quiet Hours", false).film());
+        assert!(track("", false).film() && track(" ", false).film() && track("A channel", true).film());
+    }
 }

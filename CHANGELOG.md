@@ -20,6 +20,7 @@ This version comes from a fork of Smooth and is made from 0.6.0.
 
 - Buttons keep their places when you go to another virtual desktop and back.
 - A dialog with a button of its own is the one that is marked while you use it, not the window it belongs to.
+- A video or a song without a picture shows a film or a note in the pill. The icon of the browser that was there looked like a button of an app.
 - New versions come from the fork, so an update does not bring the combined buttons back.
 
 ## 0.6.0
