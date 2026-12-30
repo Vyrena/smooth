@@ -193,9 +193,10 @@ The bar has a button for each app (`tasks::combined`) or, unless *Combine window
   is part of it, except for the window of each app that came first, which goes by the name of the app alone. That is the key a pinned app has while it is closed, so its
   icon stays when it opens instead of leaving and coming back.
 - A dragged button first changes places within its app. Once it is past the middle of the next app, all windows of its app go along (`tasks::shift`).
-- All titles have the same width (`layout::fit_titles`): what the other islands and the icons leave, shared out, up to a limit. A width that followed the text
-  would move the whole row whenever a page in a browser changes its title. Below the width at which a title can still be read there
-  are none, and only when the icons do not fit either do the last ones move behind the button for more. A long notification gives up some of its
+- All buttons with a title have the same width (`layout::fit_titles`): what the other islands and the icons leave, shared out, up to a limit. A width that followed the text
+  would move the whole row whenever a page in a browser changes its title. When it gets tight, first the space around the icons shrinks (`bar::shares`),
+  then the titles, which fade out at their end because an ellipsis would cost a letter or two. The row may take the whole width of the screen, and steps
+  aside for the button in the corner. Below the width at which a title can still be read there are none, and only when the icons do not fit either do the last ones move behind the button for more. A long notification gives up some of its
   words before the titles have to go for it.
 - When a window opens or closes, the island gets a new width. Its page hangs on the middle of the glass and would jump by half the difference, so it starts
   from where it was and slides on the spring of the glass (`Page::slide`). Titles are part of the page and travel with their icons.

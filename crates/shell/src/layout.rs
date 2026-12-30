@@ -43,11 +43,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         left_out = true;
     }
     // Titles get only what is left after that, and never at the cost of an island.
+    let close = bar::close(st);
     let titles = |apps: usize, room: f32, least_title: f32| {
         let open = buttons[..apps].iter().filter(|b| b.open()).count();
         let slots = apps + (apps < n) as usize;
         if st.cfg.bar.titles {
-            fit_titles(slots, open, bar::SLOT, least, room, (least_title, bar::TITLE.1))
+            fit_titles(slots, open, bar::SLOT, least, room, (close + least_title, bar::SLOT + bar::TITLE.1))
         } else {
             0.0
         }
@@ -55,12 +56,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // The pill says something else every few minutes. On a full bar the titles would change with it, so they leave room for the usual,
     // and only step back for what is wider.
     let (pill, others) = items.iter().filter(|i| i.kind != Island::Apps).fold((0.0, 0.0), |(p, o), i| if i.kind == Island::Pill { (i.w, o + GAP) } else { (p, o + i.w + GAP) });
-    // The button in the corner stands apart from a row in the middle only if the other side has as much room.
-    let apart = items.last().filter(|i| i.kind == Island::ShowDesktop).map_or(0.0, |i| i.w + GAP + 2.0);
-    let room = ctx.w - MARGIN * 2.0 - others - apart;
-    ctx.title = titles(ctx.apps, room - bar::PILL_ROOM, if had { bar::TITLE_STAY } else { bar::TITLE.0 });
-    if left_out && !had && pill > bar::PILL_ROOM {
-        // An island has left for a notification. Its room is not for titles that would go again in a moment.
+    // A unit less, or a rounding error could cost the button in the corner its place.
+    let room = ctx.w - MARGIN * 2.0 - others - 1.0;
+    ctx.title = titles(ctx.apps, room - bar::PILL_ROOM, if had { bar::TITLE_STAY } else { bar::TITLE_LEAST });
+    if (left_out || ctx.apps < n) && !had && pill > bar::PILL_ROOM {
+        // An island or a few buttons have left for a notification. Their room is not for titles that would go again in a moment.
         ctx.title = 0.0;
     }
     if ctx.title > 0.0 && pill > bar::PILL_ROOM {
@@ -72,8 +72,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             if titles(ctx.apps, spare, bar::TITLE_TIGHT) > 0.0 {
                 // What is left when each title is as narrow as it may be goes to the words.
                 let open = buttons[..ctx.apps].iter().filter(|b| b.open()).count() as f32;
-                let slots = (ctx.apps + (ctx.apps < n) as usize) as f32;
-                ctx.words = bar::WORDS.0 + (spare - least - slots * bar::SLOT - open * bar::TITLE_TIGHT).floor().clamp(0.0, bar::WORDS.1 - bar::WORDS.0);
+                let bare = (ctx.apps + (ctx.apps < n) as usize) as f32 - open;
+                ctx.words = bar::WORDS.0 + (spare - least - bare * bar::SLOT - open * (close + bar::TITLE_TIGHT)).floor().clamp(0.0, bar::WORDS.1 - bar::WORDS.0);
                 let pill = short(ctx.words);
                 ctx.title = titles(ctx.apps, room - pill, bar::TITLE_TIGHT);
                 for i in items.iter_mut().filter(|i| i.kind == Island::Pill) {
@@ -87,10 +87,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
+    // A row too long for that steps aside for it.
     let mut placed = row(&items, ctx.w, GAP);
     let corner = corner.filter(|c| {
-        let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
-        if !room {
+        let over = placed.last().map_or(0.0, |p| p.x + p.w + GAP - c.x).max(0.0);
+        let room = placed.first().is_none_or(|p| p.x - over >= MARGIN);
+        if room {
+            placed.iter_mut().for_each(|p| p.x -= over);
+        } else {
             items.push(Item { kind: c.kind, w: c.w });
             placed = row(&items, ctx.w, GAP);
         }
@@ -265,9 +269,12 @@ mod tests {
                     assert_eq!(ctx.apps, shown, "no button gives way to a title");
                     let kinds = |v: &[(Island, Rect)]| v.iter().map(|i| i.0).collect::<Vec<_>>();
                     assert_eq!(kinds(&without), kinds(&with), "{n} windows on {w}");
-                    assert!(ctx.title == 0.0 || (bar::TITLE.0..=bar::TITLE.1).contains(&ctx.title));
+                    let (slot, title) = bar::shares(&st, ctx.title);
+                    assert!(ctx.title == 0.0 || (bar::TITLE_LEAST..=bar::TITLE.1).contains(&title));
+                    assert!(ctx.title == 0.0 || slot == bar::SLOT || title <= bar::TITLE.0, "the icons keep their space while the titles have theirs");
                     let open = st.buttons_on(0)[..ctx.apps].iter().filter(|b| b.open()).count();
-                    assert_eq!(apps(&with).w, apps(&without).w + open as f32 * ctx.title);
+                    let wider = if ctx.title > 0.0 { ctx.title - bar::SLOT } else { 0.0 };
+                    assert_eq!(apps(&with).w, apps(&without).w + open as f32 * wider);
                     if ctx.title > 0.0 {
                         assert!(with[0].1.x >= MARGIN && with[with.len() - 1].1.right() <= w - MARGIN, "{with:?}");
                     }
@@ -278,10 +285,36 @@ mod tests {
         st.cfg.bar.order = FEW.to_vec();
         open(&mut st, 4);
         islands(&st, &sh, &mut ctx, None);
-        assert_eq!(ctx.title, bar::TITLE.1);
+        assert_eq!(ctx.title, bar::SLOT + bar::TITLE.1);
         open(&mut st, 30);
         islands(&st, &sh, &mut ctx, None);
         assert_eq!(ctx.title, 0.0, "icons alone, and the rest under \"more\"");
+    }
+    #[test]
+    fn titles_use_all_the_room_there_is_before_they_go() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Tray, Island::Status, Island::ShowDesktop];
+        for i in 0..6 {
+            let mut icon = smooth_platform::tray::Icon::default();
+            icon.pin_key = format!("app:chat:{i}");
+            icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+            st.cfg.bar.toggle_tray_pin(&icon.pin_key);
+            st.tray.push(icon);
+        }
+        let mut last = f32::MAX;
+        for n in 1..=14 {
+            open(&mut st, n);
+            // The pin that is closed would be one more button.
+            st.tasks.retain(|t| !t.windows.is_empty());
+            let v = islands(&st, &sh, &mut ctx, None);
+            let (slot, title) = bar::shares(&st, ctx.title);
+            assert!(title >= bar::TITLE_LEAST && ctx.title <= last, "{n} windows: {title}");
+            assert!(title >= bar::TITLE.0 || slot == bar::close(&st), "the space around the icons goes first");
+            assert_eq!(v.iter().map(|i| i.0).collect::<Vec<_>>(), st.cfg.bar.order);
+            assert!(v[0].1.x >= MARGIN && v.windows(2).all(|p| p[0].1.right() + GAP <= p[1].1.x), "{n} windows: {v:?}");
+            last = ctx.title;
+        }
     }
     #[test]
     fn titles_leave_the_button_for_the_desktop_in_its_corner() {
@@ -313,7 +346,7 @@ mod tests {
                         let v = islands(&st, &sh, &mut ctx, Some((i, s)));
                         let r = apps(&v);
                         assert!(ctx.title <= rest.title);
-                        assert!(ctx.title == 0.0 || ctx.title >= bar::TITLE_TIGHT);
+                        assert!(ctx.title == 0.0 || bar::shares(&st, ctx.title).1 >= bar::TITLE_TIGHT);
                         assert!(ctx.title == 0.0 || ctx.apps == rest.apps, "titles go before buttons do");
                         assert_eq!(r.w, bar::size(&st, &sh, ctx, Island::Apps).0);
                         shrunk += (ctx.title < rest.title) as usize;

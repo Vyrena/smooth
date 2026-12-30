@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.3
+
+### Better
+
+- The titles of windows stay for longer when the bar gets full. The islands use the whole width of the screen for them, the icons move closer
+  together, and a title that is too long fades out instead of ending in dots. About a quarter more windows can be open before the titles have to go.
+
 ## 0.6.2
 
 ### New

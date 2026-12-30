@@ -110,6 +110,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             crowd(st);
             return Some(vec![]);
         }
+        // A screen full of windows and icons of the tray, where titles are at their shortest.
+        "bar-packed" => {
+            packed(st);
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -550,6 +555,36 @@ fn crowd(st: &mut State) {
         }
     }
     st.active = 71;
+    let pairs: Vec<_> = st.tasks.iter().rev().flat_map(|t| t.windows.iter().rev().map(|w| (*w, t.id.clone()))).collect();
+    st.seats.update(&pairs, |_| false);
+}
+
+/// As many windows as still get titles next to a few icons of the tray.
+fn packed(st: &mut State) {
+    let _ = pick(st, "tray-bar");
+    st.cfg.bar.tray_pins = st.tray.iter().map(|t| t.pin_key.clone()).collect();
+    st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Tray, Island::Status, Island::ShowDesktop];
+    let more = [
+        ("Microsoft.Windows.Explorer", "Downloads"),
+        ("Microsoft.Windows.Explorer", "Holiday 2026"),
+        ("MSEdge", "Pull requests · garden/planner"),
+        ("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Shopping – Notepad"),
+        ("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Calculator"),
+        ("Microsoft.Paint_8wekyb3d8bbwe!App", "Garden plan – Paint"),
+        ("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "cargo test --workspace"),
+        ("MSEdge", "How to prune tomatoes: a guide for beginners"),
+        ("MSEdge", "Письмо от бабушки – Почта"),
+        ("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", "Settings"),
+    ];
+    for (hwnd, (id, title)) in (101..).zip(more) {
+        st.owner.insert(hwnd, id.into());
+        st.wins.push(os::wins::Win { hwnd, title: title.into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: hwnd == 105, monitor: 1 });
+        match st.tasks.iter_mut().find(|t| t.id == id) {
+            Some(t) => t.windows.push(hwnd),
+            None => st.tasks.push(Task { id: id.into(), windows: vec![hwnd], pinned: false }),
+        }
+    }
+    st.active = 106;
     let pairs: Vec<_> = st.tasks.iter().rev().flat_map(|t| t.windows.iter().rev().map(|w| (*w, t.id.clone()))).collect();
     st.seats.update(&pairs, |_| false);
 }

@@ -15,12 +15,17 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
-/// How wide the title next to an icon may be, with the space after it. In less there is room for a letter or two.
+/// How wide the title next to an icon is, with the space after it: as wide as the second number at most. Below the first,
+/// the space around the icons goes before more of the title does.
 pub const TITLE: (f32, f32) = (48.0, 160.0);
-/// Next to a panel or a notification it may be as narrow as this. That passes, and is quieter than titles that go and come back.
-pub const TITLE_TIGHT: f32 = 30.0;
+/// In less there is room for a letter or two, and icons alone are better.
+pub const TITLE_LEAST: f32 = 35.0;
 /// As long as titles may stay when there is a little less room again, so that they do not flicker at the limit.
-pub const TITLE_STAY: f32 = 38.0;
+pub const TITLE_STAY: f32 = 31.0;
+/// Next to a panel or a notification it may be as narrow as this. That passes, and is quieter than titles that go and come back.
+pub const TITLE_TIGHT: f32 = 27.0;
+/// The space after a title.
+const TITLE_END: f32 = 7.0;
 /// How wide the words of a notification may be. It gives way to titles, down to the smaller number.
 pub const WORDS: (f32, f32) = (180.0, 330.0);
 /// As wide as the pill is most of the time.
@@ -483,6 +488,16 @@ pub fn button_words(st: &State, b: &Button) -> (String, String) {
     (label, if same || b.window.is_none() && !st.cfg.bar.titles { String::new() } else { title })
 }
 
+/// The least an icon takes next to its title.
+pub fn close(st: &State) -> f32 {
+    (st.cfg.bar.icon_size + 10.0).min(SLOT)
+}
+/// How a button of that width is shared by its icon and its title.
+pub fn shares(st: &State, w: f32) -> (f32, f32) {
+    let icon = (w - TITLE.0).clamp(close(st), SLOT);
+    (icon, w - icon)
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
@@ -498,7 +513,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
         let titled = t.open() && ctx.title > 0.0;
-        f.add(if titled { SLOT + ctx.title } else { SLOT }, |ui, r| {
+        let (slot, room) = if titled { shares(st, ctx.title) } else { (SLOT, 0.0) };
+        f.add(slot + room, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
@@ -508,7 +524,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                     ui.p.fill(place, 11.0, c.track);
                 }
                 let away = t.windows.iter().all(|h| st.wins.iter().any(|w| w.hwnd == *h && w.minimized));
-                ui.text(&st.button_name(t), rect(r.x + SLOT, r.y - 1.0, ctx.title - 10.0, r.h), 12.5, 400, if away { c.dim } else { c.text });
+                ui.p.text_fading(&st.button_name(t), rect(r.x + slot, r.y - 1.0, room - TITLE_END, r.h), 12.5, 400, if away { c.dim } else { c.text });
             }
             let (label, title) = button_words(st, t);
             let s = ui.spot(place, &label, 11.0, button_act(t));
@@ -517,7 +533,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = (!titled).then(|| name.clone());
             s.drag = Some(t.key.clone());
             s.pic = s.drag.clone();
-            let r = rect(r.x, r.y, SLOT, r.h);
+            let r = rect(r.x, r.y, slot, r.h);
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {

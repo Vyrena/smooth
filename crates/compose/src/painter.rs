@@ -15,6 +15,8 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 const ICONS: &str = "Segoe Fluent Icons";
 const ICONS_FALLBACK: &str = "Segoe MDL2 Assets";
+/// How long the end of a line takes to fade.
+const FADE: f32 = 14.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Align {
@@ -366,6 +368,29 @@ impl<'a> Painter<'a> {
             let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, false) else { return };
             let utf: Vec<u16> = s.encode_utf16().collect();
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
+            let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
+            self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    }
+    /// One line like `text`, but it fades out where it does not fit. In a narrow place that leaves more to read than an ellipsis.
+    pub fn text_fading(&self, s: &str, a: Rect, size: f32, weight: u16, color: Color) {
+        let sh = &self.gfx.shared;
+        if sh.measure(s, size, weight, None).0 <= a.w {
+            return self.text(s, a, TextStyle { size, weight, align: Align::Left, color, wrap: false });
+        }
+        if let Some(cut) = sh.cut.borrow_mut().as_mut() {
+            cut.insert(s.to_string());
+        }
+        if a.w <= 0.0 || !self.sees(a) {
+            return;
+        }
+        let from = 1.0 - (FADE / a.w).min(0.5);
+        let Some(b) = self.gradient(&[(from, color), (1.0, color.alpha(0.0))], (a.x, a.y), (a.right(), a.y)) else { return };
+        unsafe {
+            let Ok(f) = sh.format(size, weight, Align::Left, false, false) else { return };
+            let utf: Vec<u16> = s.encode_utf16().collect();
+            let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
+            let _ = l.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_NONE, ..Default::default() }, None);
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
